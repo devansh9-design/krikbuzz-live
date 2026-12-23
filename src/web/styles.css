@@ -1,0 +1,122 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f3f5f2;
+  color: #17211b;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+h1 {
+  margin-top: 12px;
+  font-size: 1.375rem;
+  line-height: 1.25;
+}
+
+.versus {
+  font-weight: 400;
+}
+
+.label {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid #8a5a00;
+  border-radius: 4px;
+  color: #6f4800;
+  font-size: 0.875rem;
+}
+
+.batting {
+  margin-top: 16px;
+}
+
+.score {
+  font-size: 3.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.score,
+dd,
+.latest strong {
+  font-variant-numeric: tabular-nums;
+}
+
+dl {
+  display: flex;
+  gap: 32px;
+  margin-top: 8px;
+}
+
+dt {
+  color: #4a574f;
+  font-size: 0.875rem;
+}
+
+dd {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+/* Room for three lines, so the button doesn't move between balls. */
+.latest {
+  min-height: 116px;
+  margin: 24px 0 16px;
+  padding-top: 16px;
+  border-top: 1px solid #c5cec8;
+}
+
+h2 {
+  color: #4a574f;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+button {
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #12613a;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  background: #0d4a2c;
+}
+
+button:focus-visible {
+  outline: 3px solid #17211b;
+  outline-offset: 2px;
+}
+
+button:disabled {
+  background: #dde3df;
+  color: #56625b;
+  cursor: not-allowed;
+}
+
+.error {
+  margin-bottom: 12px;
+  color: #a31515;
+}

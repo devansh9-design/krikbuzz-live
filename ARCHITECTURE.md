@@ -1,0 +1,118 @@
+# Krikbuzz Live: architecture
+
+**Status: design only. Nothing here has been built or tested yet.**
+
+[SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
+
+## Overview
+
+One Node service serves the web app, the REST API and the WebSocket. Postgres stores everything that must survive a restart. A simulator creates one cricket delivery every 2.5 s, and every connected fan receives it.
+
+| Layer | Choice |
+|---|---|
+| Server | TypeScript, Node, Fastify, `ws` |
+| Database | Postgres. **Provider undecided:** Render or Supabase (SPEC section 1, O1) |
+| Web app | React, built with Vite |
+| AI | Gemini `gemini-3.5-flash-lite`, free tier only |
+| Hosting | Render free plan, Singapore |
+
+## System diagram
+
+```mermaid
+flowchart LR
+  CS[Cricsheet files] -->|developer script, once| CAL[Probability table]
+  CAL --> SIM[Live simulator]
+  SQ[Fictional squads] --> SIM
+  T[Timer: every 2.5 s] --> PIPE[Ball pipeline]
+  PIPE <-->|state in, one delivery out| SIM
+  PIPE -->|one transaction| D[(Postgres)]
+  PIPE -->|after commit| HUB[WebSocket hub]
+  HUB --> APP[Web app: Live and Replay]
+  APP --> API[REST API]
+  API --> D
+  API --> AI[Gemini, local fallback]
+  D -.->|balls without a line| CW[Commentary worker]
+  CW -.-> AI
+  CW -.->|line, sent later| HUB
+```
+
+| Part | Job |
+|---|---|
+| Calibration script | Turns Cricsheet files into a small probability table. Never runs on the server |
+| Live simulator | Pure function: seed, position and match state in, one delivery out |
+| Timer | Starts the next ball 2.5 s after the last one's stored time |
+| Ball pipeline | The only code that writes balls |
+| WebSocket hub | Sends live messages and recovers missed balls |
+| Commentary worker | Finds balls without an AI line, asks Gemini, checks and saves each line |
+| AI module | Calls Gemini for commentary, moderation and Ask, with limits and fallbacks |
+
+## How one ball travels
+
+1. The timer fires, and the pipeline locks the match's row in the database.
+2. The simulator returns the next delivery.
+3. In the same transaction, the pipeline saves the ball, updates the score, and scores predictions if an over ended. If the match ended, it also saves the result and creates the next match.
+4. After the commit, the hub sends the ball to every fan. Commentary is still empty at this point.
+5. Later, the commentary worker gets a line from Gemini and sends it as a separate message.
+
+The row lock means two servers can't both write the same ball. Saving a prediction takes a shared lock on the same row, so it either lands before the over starts or is refused.
+
+## How a reconnecting fan gets missed balls
+
+The client connects with the last `seq` it received. The server then:
+
+1. queues new live balls for that socket **before** reading any history;
+2. sends the stored balls after that `seq`, in order;
+3. sends the queued balls, skipping any already sent;
+4. switches to live in the same uninterrupted step.
+
+Every ball is saved before it is broadcast, so it is in the history, the queue, or both. If it is in both, it is sent once. `since=0` works the same way, starting from the very first stored ball.
+
+## How invented statistics are prevented
+
+- **Commentary:** Gemini receives only the stored facts of each ball. A line containing a number, player or event that doesn't match its ball is rejected.
+- **Ask the match:** Gemini only chooses which of a fixed list of queries to run. The number comes from the database and the sentence from a template. Anything else is refused.
+- **Fallbacks:** lines and answers that didn't come from AI are marked `fallback` and never shown as AI.
+
+## Data model
+
+```mermaid
+erDiagram
+  matches ||--o{ match_cycles : plays
+  match_cycles ||--o{ balls : contains
+  match_cycles ||--o{ predictions : has
+  users ||--o{ predictions : makes
+  matches ||--o{ chat_messages : has
+  users ||--o{ chat_messages : writes
+```
+
+| Table | Holds | Key rule |
+|---|---|---|
+| `users` | Accounts and roles | Email is unique |
+| `matches` | One row per match centre, with the current score | `last_seq` only increases |
+| `match_cycles` | One row per match played, with its secret seed and result | The seed is never returned or logged |
+| `balls` | Every delivery, and its commentary | Primary key is match and `seq` |
+| `predictions` | Each fan's picks and points | One per fan, match cycle, innings and over |
+| `chat_messages` | Messages and how each was moderated | Only `visible` ones are sent |
+
+A **match cycle** is one complete T20 match inside the permanent `demo` match centre. It is internal and never appears in the API. All columns, constraints and indexes are in SPEC section 4.
+
+## Trade-offs
+
+| Choice | Benefit | Cost |
+|---|---|---|
+| One service, no Redis | Simple to build, deploy and explain | One process limits how many fans can connect |
+| Save each ball before broadcasting | No ball is lost on a crash or reconnect | Each ball waits for a database write |
+| Scoring inside the ball transaction | Each over is scored exactly once | A very large number of predictions would delay the ball |
+| Balls created one at a time from a secret seed | Nobody can look up future overs | A match can't be prepared or cached in advance |
+| `since=0` returns the full history | Follows the brief exactly | Large downloads that could use up Render's 5 GB monthly bandwidth |
+| Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target is 95% within 25 s, **not yet measured** |
+| Replay runs only in the browser | One fan's replay can't affect another | The browser must load the older balls |
+| Everything free | No cost | The server can sleep or restart, and AI coverage of every ball isn't guaranteed |
+
+## What breaks first at 100,000 fans
+
+One Node process can't send every ball to that many sockets. Next come mass reconnects, then scoring inside the ball transaction. The remedy is several WebSocket servers sharing balls through Redis, a memory cache of recent balls, and separate scoring. None of that is planned for this build.
+
+## Known limits
+
+SPEC section 1 lists the requirements that free plans can't guarantee, and section 8 lists the evidence still needed. Database backup and recovery are **UNTESTED** (SPEC section 5).
