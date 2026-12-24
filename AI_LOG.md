@@ -250,3 +250,17 @@ Fix the WebSocket close-code issue on the live deployment. Ensure refused connec
 **Response so far (summary)**
 
 The server now waits 250 ms before closing a refused connection. A new test covers the wait, that no balls are sent during it, and that a server stopping meanwhile still closes with 1001. All 155 tests pass locally. Whether the wait fixes the live link isn't known until it is deployed, and the load test hasn't been rerun yet. A burst of 60 test connections reached the free server while it was asleep, and Render answered with 429 (rate limited).
+
+## 24 Dec 2026, close codes and delivery delays
+
+**Prompt**
+
+````text
+Remove the ineffective 250 ms delay. Investigate the WebSocket close-code issue without changing the required codes. Separately, instrument database writes, transaction commits and WebSocket broadcasts to identify the source of delivery delays. Run isolated tests, preserve all existing limits, update README with actual evidence, and avoid unrelated changes.
+````
+
+**Response so far (summary)**
+
+Removed the wait, which had failed on the live link (0 of 120 close codes arrived). The evidence now points at Render's own proxy: Cloudflare delivered another service's close code, and something keeps answering pings after the server has closed. No fix is known.
+
+Added `LOG_BALL_TIMING=1`, which logs the time spent on each step of a ball. All 155 tests pass. In a local run of 55 s with 50 clients, the steps explained the whole delivery delay to within 3 ms, and almost all of it was the commit (median 27 ms). The live link hasn't been measured with it yet.

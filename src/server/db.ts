@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { MIGRATIONS } from './schema.js';
+import type { Mark } from './timing.js';
 
 /** Any number, as long as every server uses the same one. */
 const MIGRATION_LOCK = 7_310_001;
@@ -30,8 +31,10 @@ const BEGIN = `BEGIN;
 export async function inTransaction<T>(
   pool: pg.Pool,
   work: (client: pg.PoolClient) => Promise<T>,
+  mark?: Mark,
 ): Promise<T> {
   const client = await pool.connect();
+  mark?.('connect');
   let broken: Error | undefined;
   // The pool only listens while a connection is idle. Without this, losing the connection
   // during a transaction would stop the server.
@@ -41,8 +44,10 @@ export async function inTransaction<T>(
   client.on('error', onLost);
   try {
     await client.query(BEGIN);
+    mark?.('begin');
     const value = await work(client);
     await client.query('COMMIT');
+    mark?.('commit');
     return value;
   } catch (error) {
     await client.query('ROLLBACK').catch((failure: Error) => {

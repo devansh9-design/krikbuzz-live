@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, expect, it } from 'vitest';
 import { startServer, type RunningServer } from '../src/server/server.js';
 import { openStore, type MatchStore } from '../src/server/store.js';
 import { startTimer } from '../src/server/timer.js';
+import { timingLine, type BallTiming } from '../src/server/timing.js';
 import type { Ball } from '../src/shared/types.js';
 import { ballsOverRest, bowlNext, newTestPool, pause, range, until, Viewer, wipe } from './helpers.js';
 
@@ -153,10 +154,43 @@ it('publishes a ball once when its save succeeded but the reply was lost', async
   };
   const published: Ball[] = [];
   const timer = startTimer({
-    store: unreliable, intervalMs: 5, publish: (ball) => published.push(ball), onError: () => {},
+    store: unreliable, intervalMs: 5, publish: (ball) => void published.push(ball), onError: () => {},
   });
   await until(() => published.length >= 10, 'ten balls');
   await timer.stop();
   expect(lost).toBe(1);
   expect(published).toEqual(await store.getBalls(0, 1000));
+});
+
+it('times each step of a ball, and blames the right one for a delay', async () => {
+  await openStore(pool);
+  // Inserting ball 3 is slow, and so is committing ball 5, whose check runs only at the commit.
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION slow_ball() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$;
+    CREATE TRIGGER slow_insert BEFORE INSERT ON balls
+      FOR EACH ROW WHEN (NEW.seq = 3) EXECUTE FUNCTION slow_ball();
+    CREATE CONSTRAINT TRIGGER slow_commit AFTER INSERT ON balls DEFERRABLE INITIALLY DEFERRED
+      FOR EACH ROW WHEN (NEW.seq = 5) EXECUTE FUNCTION slow_ball()`);
+  try {
+    const timings: BallTiming[] = [];
+    const server = await startServer({
+      pool, port: 0, intervalMs: 300, onTiming: (timing) => timings.push(timing),
+    });
+    servers.add(server);
+    await view(server.port).opened();
+    await until(() => timings.length >= 6, 'six timings');
+
+    expect(timings.slice(0, 6).map((timing) => timing.seq)).toEqual(range(1, 6));
+    for (const { seq, clients, steps } of timings.slice(1, 6)) {
+      expect(clients).toBe(1);
+      expect(steps.write! > 190, `slow write of ball ${seq}`).toBe(seq === 3);
+      expect(steps.commit! > 190, `slow commit of ball ${seq}`).toBe(seq === 5);
+    }
+    // Only numbers, so the seed can't get into the log.
+    expect(timingLine(timings[2]!)).toMatch(/^timing( [a-z]+=\d+){10}$/);
+  } finally {
+    await Promise.all([...servers].map(stop));
+    await pool.query('DROP FUNCTION slow_ball CASCADE');
+  }
 });

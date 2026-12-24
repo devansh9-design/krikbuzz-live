@@ -3,6 +3,7 @@ import { ballInterval, databaseSettings } from './config.js';
 import { createPool } from './db.js';
 import { startServer } from './server.js';
 import { reportStartupError } from './startup.js';
+import { timingLine } from './timing.js';
 
 /** If the database hangs, stop anyway. A ball that wasn't saved is bowled again identically. */
 const STOP_WITHIN_MS = 10_000;
@@ -18,6 +19,7 @@ try {
     host,
     port: Number(process.env.PORT ?? 3000),
     intervalMs,
+    onTiming: process.env.LOG_BALL_TIMING === '1' ? (timing) => console.log(timingLine(timing)) : undefined,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
   console.log(`Krikbuzz Live is running at http://${host}:${server.port}`);

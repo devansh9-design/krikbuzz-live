@@ -15,6 +15,7 @@ import {
   type MatchState,
 } from './match.js';
 import { describe, type SimulatedBall } from './simulator.js';
+import type { Mark } from './timing.js';
 
 const MATCH_ID = 'demo';
 
@@ -30,7 +31,7 @@ export interface MatchStore {
    * Saves and returns the next delivery. If the last ball isn't `expectedSeq`, another server
    * has bowled since: nothing is saved, and the answer is "stale".
    */
-  bowl(expectedSeq: number): Promise<Ball | 'stale'>;
+  bowl(expectedSeq: number, mark?: Mark): Promise<Ball | 'stale'>;
 }
 
 export interface LastBall {
@@ -59,9 +60,10 @@ export async function openStore(pool: pg.Pool): Promise<MatchStore> {
   // that nothing has happened since; otherwise the state is rebuilt from the database.
   let known: { state: MatchState; lastSeq: number } | null = null;
 
-  const bowlOnce = (expectedSeq: number) =>
+  const bowlOnce = (expectedSeq: number, mark?: Mark) =>
     inTransaction(pool, async (client) => {
       const row = await lockMatch(client);
+      mark?.('lock');
       if (row.lastSeq !== expectedSeq) return null;
       const state =
         known?.lastSeq === row.lastSeq && known.state.cycle.cycleNo === row.cycleNo
@@ -81,18 +83,19 @@ export async function openStore(pool: pg.Pool): Promise<MatchStore> {
         next = await createCycle(client, state.cycle.cycleNo + 1, seq + 1, now);
       }
       await saveScore(client, next, seq);
+      mark?.('write');
 
       const ball: Ball = { ...delivery.ball, result: delivery.result, emittedAt: now.toISOString() };
       return { ball, known: { state: next, lastSeq: seq } };
-    });
+    }, mark);
 
   return {
     getMatch: () => readMatch(pool),
     hasMatch: (id) => id === MATCH_ID,
     getBalls: (since, limit) => readBalls(pool, since, limit),
     getLast: () => readLast(pool),
-    async bowl(expectedSeq) {
-      const saved = await bowlOnce(expectedSeq);
+    async bowl(expectedSeq, mark) {
+      const saved = await bowlOnce(expectedSeq, mark);
       if (!saved) return 'stale';
       known = saved.known;
       return saved.ball;

@@ -289,25 +289,6 @@ describe('closing', () => {
     expect(status).toBe(404);
   });
 
-  it('waits before refusing, sends no balls meanwhile, and still stops with 1001', async () => {
-    server = await startHub(store);
-    const refused = view('abc');
-    await refused.opened();
-    const opened = Date.now();
-    await release();
-    await refused.closed();
-    // Sent at once, the close is lost on Render. A little under 250 ms allows for timer rounding.
-    expect(Date.now() - opened).toBeGreaterThan(200);
-    expect(refused.closeCode).toBe(4400);
-    expect(refused.frames).toEqual([]);
-
-    const waiting = view('abc');
-    await waiting.opened();
-    await server.stop();
-    await waiting.closed();
-    expect(waiting.closeCode).toBe(1001);
-  });
-
   it('ignores what clients send, and closes one that sends too much', async () => {
     server = await startHub(store);
     const [chatty, huge] = [view(), view()];

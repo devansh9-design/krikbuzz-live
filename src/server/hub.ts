@@ -21,8 +21,6 @@ const MAX_UNSENT = 100;
 const MAX_HISTORY_READS = 4;
 const PING_MS = 25_000;
 const CLOSE_WAIT_MS = 2_000;
-/** On Render, a close sent straight after the connection opens never reaches the client. */
-const REFUSE_WAIT_MS = 250;
 
 interface QueuedBall {
   seq: number;
@@ -49,8 +47,11 @@ interface Client {
 export interface Hub {
   /** Handles the HTTP server's "upgrade" event. */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
-  /** Sends a ball that is already committed. Balls must be published in order. */
-  publish(ball: Ball): void;
+  /**
+   * Sends a ball that is already committed. Balls must be published in order. Resolves to the
+   * number of live clients it was sent to, once the network has taken it for all of them.
+   */
+  publish(ball: Ball): Promise<number>;
   /** Closes every client with 1001. */
   close(): Promise<void>;
 }
@@ -67,15 +68,9 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
   const readHistory = limited(MAX_HISTORY_READS);
   let closing = false;
 
-  /** If the server stops during the wait, the client gets 1001 instead. */
-  function refuse(socket: WebSocket, code: number, reason: string): void {
-    const timer = setTimeout(() => socket.close(code, reason), REFUSE_WAIT_MS);
-    socket.once('close', () => clearTimeout(timer));
-  }
-
   const isOpen = ({ socket }: Client) => socket.readyState === socket.OPEN;
 
-  function send(client: Client, { seq, text }: QueuedBall): void {
+  function send(client: Client, { seq, text }: QueuedBall, onTaken?: () => void): void {
     client.sent = seq;
     client.unsent++;
     client.socket.send(text, () => {
@@ -83,6 +78,7 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
       // A slow client that is still receiving isn't dead, even if its ping is behind the balls.
       client.answered = true;
       if (client.unsent === 0) client.onDrain?.();
+      onTaken?.();
     });
   }
 
@@ -120,8 +116,9 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
     if (since !== null) void catchUp(client, true);
   }
 
-  function publish(ball: Ball): void {
+  function publish(ball: Ball): Promise<number> {
     const queued = { seq: ball.seq, text: JSON.stringify(ball) };
+    const taken: Promise<void>[] = [];
     for (const client of clients) {
       if (!isOpen(client)) continue;
       client.firstPublished ??= ball.seq;
@@ -129,7 +126,7 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
       if (client.live) {
         if (ball.seq <= client.sent) continue;
         if (ball.seq === client.sent + 1 && client.unsent <= MAX_UNSENT) {
-          send(client, queued);
+          taken.push(new Promise((resolve) => send(client, queued, resolve)));
           continue;
         }
         client.live = false;
@@ -143,6 +140,7 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
         client.needsHistory = true;
       }
     }
+    return Promise.all(taken).then(() => taken.length);
   }
 
   /** Runs until the client is live again. Only one runs for each client. */
@@ -239,12 +237,12 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
         socket.on('error', () => undefined);
         const matchIds = url.searchParams.getAll('matchId');
         if (matchIds.length !== 1 || !store.hasMatch(matchIds[0]!)) {
-          return refuse(socket, CLOSE.unknownMatch, 'There is no such match.');
+          return socket.close(CLOSE.unknownMatch, 'There is no such match.');
         }
         const sinces = url.searchParams.getAll('since');
         const since = sinces.length === 1 ? wholeNumber(sinces[0]) : null;
         if (sinces.length > 0 && since === null) {
-          return refuse(socket, CLOSE.invalidSince, 'since must be a whole number of 0 or more.');
+          return socket.close(CLOSE.invalidSince, 'since must be a whole number of 0 or more.');
         }
         join(socket, since);
       });

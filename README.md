@@ -22,7 +22,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 |---|---|
 | M1 Auth and roles | Not started |
 | M2 Live feed and scoreboard | In progress: works on the live link. Left: the admin-only `simulate` endpoint and the `sandbox` match |
-| M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test failed one limit](#load-test-live-link), and close codes 4400 and 4404 don't arrive there |
+| M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | Not started |
 | M5 Fan chat and moderation | Not started |
 | M6 AI commentary and Ask the match | Not started |
@@ -68,6 +68,7 @@ npm run test:load -- http://localhost:3000 50 300
 | `TEST_DATABASE_URL` | Required by `npm test` | A separate local database with `test` in its name |
 | `PORT` | Optional | Default 3000 |
 | `BALL_INTERVAL_MS` | Optional | Time between balls. Default 2500; the server refuses to start above 3000 |
+| `LOG_BALL_TIMING` | Optional | `1` logs one line for each ball with the milliseconds spent on each step: starting `late`, getting a connection (`connect`), `begin`, `lock`, `write`, `commit`, `broadcast`, and `flush` (until the network has taken it for every client) |
 | `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `GEMINI_API_KEY` | Planned | See SPEC section 3.13 |
 
 ### API so far
@@ -83,18 +84,32 @@ The WebSocket sends only `ball` messages for now, and ignores anything sent to i
 
 ## Load test (live link)
 
-**Result: failed one limit, then passed when repeated.** Measured on 24 Dec 2026 against https://krikbuzz-live-z1it.onrender.com, from one home computer. In each run, 50 clients watched for about 5 minutes, and 10 of them were cut off at random and reconnected with their last `seq`.
+**Result: not passed.** Two of three runs broke one limit each, a different one each time. No ball was ever lost. Measured on 24 Dec 2026 against https://krikbuzz-live-z1it.onrender.com, from one home computer. In each run, 50 clients watched for about 5 minutes, and 10 of them were cut off at random and reconnected with their last `seq`.
 
-| Check | Run 1 (300 s, 119 balls) | Run 2 (290 s, 115 balls) | Limit |
-|---|---|---|---|
-| Missing, repeated or out-of-order balls | 0 | 0 | 0 |
-| First to last client receiving a ball | median 7 ms, 95% 50 ms, **maximum 2431 ms: failed** | median 11 ms, 95% 63 ms, maximum 187 ms | 1 s |
-| Received after `emittedAt` | median 618 ms, 95% 784 ms, maximum 3034 ms | median 606 ms, 95% 716 ms, maximum 795 ms | Warning if the median is above 1 s |
-| Longest gap between balls | 2.79 s | 2.67 s | 3 s |
+| Check | Run 1 (300 s, 119 balls) | Run 2 (290 s, 115 balls) | Run 3 (300 s, 119 balls) | Limit |
+|---|---|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 | 0 | 0 |
+| First to last client receiving a ball, median | 7 ms | 11 ms | 5 ms | |
+| The same, maximum | **2431 ms: failed** | 187 ms | 559 ms | 1 s |
+| Received after `emittedAt`, median | 618 ms | 606 ms | 639 ms | Warning above 1 s |
+| The same, maximum | 3034 ms | 795 ms | 1303 ms | |
+| Longest gap between balls | 2.79 s | 2.67 s | **3.20 s: failed** | 3 s |
 
-The cause of the late delivery in run 1 isn't proven. The server used about 3% of its CPU allowance and 60 MB of memory, so it wasn't overloaded; a brief network delay on one or more connections is the likely cause. Other checks were also running against the server during run 1. Run 2 used a copy of the script that also recorded which clients were late.
+- Other checks were running against the server during run 1. Run 2 used a copy of the script that also recorded which clients were late. Run 3 was the official script with nothing else running.
+- In run 3 the server created the balls on time: the longest gap between stored `emittedAt` times was 2.63 s. The rest of the delay came from saving a ball or from the network; these runs couldn't tell which. `LOG_BALL_TIMING` was added afterwards to answer that, and hasn't been used on the live link yet.
+- The server used about 3% of its CPU allowance and at most 60 MB of memory, so it wasn't overloaded.
+- If many clients connect while the free server is asleep, Render may refuse them with 429 for a few minutes. Open the page and wait for the score before testing.
 
-**Close codes 4400 and 4404 failed on the live link.** The connection opens, but the close message never arrives. The same build sends it correctly on a local computer. The likely cause: the server sends it about 1 ms after accepting the connection, and Render's proxy loses it. `/api/health`, `/api/matches` and `/api/matches/demo/balls` all work.
+**Close codes don't work on the live link.** Clients that should get 4400 or 4404 see an open, silent connection for about 20 s, then 1006. The same build sends the codes correctly on a local computer. What was tested on 24 Dec 2026:
+
+- **Not timing.** Waiting 250 ms before closing didn't help: 0 of 120 connections got their code, so that wait was removed. The server's own 1009 code, for an oversized message, is lost as well, even 8 s into a working connection.
+- **Not the client.** A raw connection, the `ws` library and a real browser all got no code.
+- **Probably not Cloudflare,** which carries Render's traffic: another service behind Cloudflare (Discord's gateway) delivered its own 4002 to the same computer.
+- **Probably Render's proxy.** After the server has closed, something still answers pings, which the server itself doesn't do. It ends the connection about 20 s later.
+
+This isn't confirmed by Render, and no setting or server change that fixes it has been found. 1001, sent when the server stops, is probably lost too; that wasn't tested.
+
+`/api/health`, `/api/matches` and `/api/matches/demo/balls` all work.
 
 ## Load test (local)
 
@@ -134,7 +149,7 @@ The commentary lines were filler text. The third row is a worst case, because on
 
 In this build:
 
-- On the live link, a WebSocket with an invalid `since` or an unknown match stays open and silent for about 20 s, instead of closing at once with 4400 or 4404. It works locally. The likely cause is described [above](#load-test-live-link).
+- On the live link, a WebSocket with an invalid `since` or an unknown match stays open and silent for about 20 s and then ends with 1006, instead of closing with 4400 or 4404. It works locally. See [above](#load-test-live-link).
 - Delivery probabilities are placeholders, so scores aren't realistic. Player profiles and the required run rate don't affect them yet.
 - When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
@@ -142,7 +157,7 @@ In this build:
 - `POST /api/matches/:id/simulate` and the `sandbox` match aren't built, because they need an admin login.
 - The full ball history is sent in blocks but isn't compressed or rate-limited yet.
 
-The project uses only free services, so some requirements can't be guaranteed. SPEC section 1 has the full list. Storage (locally) and the live load test have been measured so far (above).
+The project uses only free services, so some requirements can't be guaranteed. SPEC section 1 has the full list. Storage (locally) and live delivery have been measured so far (above).
 
 - The free server can sleep or restart, which pauses the demo.
 - The free AI quota may not cover every ball. Fallback lines are marked and don't count as AI.
