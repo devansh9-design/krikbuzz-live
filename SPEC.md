@@ -1,6 +1,6 @@
 # Krikbuzz Live: technical specification
 
-Status: **revision 9, for review**. No implementation has started. Three decisions are open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
+Status: **revision 10**. O1 was decided on 24 Dec 2026: the database is Supabase. Two decisions are open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
 
 Labels, used where the source matters:
 
@@ -26,27 +26,19 @@ Contents: [1 Decisions](#1-decisions) · [2 Scope](#2-scope-and-priorities) · [
 
 ### Open: not decided
 
-Nothing below is approved. Until O1 is decided, the parts of this document that describe Render's database are provisional.
+Nothing below is approved.
 
 | # | Question | Facts | Needed by |
 |---|---|---|---|
-| **O1** | Database: Render or Supabase? | See the comparison below | Before the first deployment, 24 Dec |
 | **O2** | Which existing Render services can be suspended until 31 Jan? | The workspace has five other free web services (checked 23 Dec). All share 750 hours a month, and this project alone needs 744 in January. If the hours run out, every free service is suspended until the next month | Before 1 Jan; check December's remaining hours before deploying |
 | **O3** | What is cut first if time runs out? | **Current order:** bonus, visual polish, Replay's earlier matches, calibration detail. **Proposed order:** visual polish, Replay's earlier matches, calibration detail, bonus. Replay and calibration stay in scope either way | Only if work slips |
 
-**O1 comparison**
+### Decided: O1, the database is Supabase
 
-| | Render Postgres, free | Supabase, free |
-|---|---|---|
-| Lifetime | Expires after 30 days, so it needs the replacement in section 5 | [No expiry stated](https://supabase.com/pricing); paused after a week of inactivity |
-| Storage | 1 GB | 500 MB, against an estimated 360 to 475 MB by 31 Jan |
-| Bandwidth | Private traffic to the web service is free | Database traffic probably counts towards Render's 5 GB. Supabase has its own 5 GB limit. **Not measured** |
-| Availability | One free database per workspace. That slot is held by another project's database, which expired on 21 Dec. It would probably have to be deleted first | One of two free project slots is unused |
-| Effect on this document | None | Replaces the database replacement plan, and changes sections 1, 3.1, 5, 6 and 7 |
+Decided on 24 Dec 2026, on the free plan in Singapore. It avoids Render's 30-day expiry and deleting another project's database. The condition was under about 350 bytes for each stored ball: 274 bytes were measured locally with commentary, compacted. The cost is a 500 MB limit instead of 1 GB, and database traffic that probably counts towards Render's 5 GB (**not measured**).
 
 **Recommendations [E], not decisions**
 
-- **O1:** Supabase, if a measurement on local Postgres, made before the first deployment, shows each stored ball takes under about 350 bytes including indexes. It avoids both the January replacement and deleting another project's database.
 - **O2:** Your choice. January leaves only 6 spare hours, so all five services would need to be suspended or stay almost unused.
 - **O3:** The proposed order, because the bonus is worth up to 30 points.
 
@@ -67,7 +59,7 @@ These are open conflicts, not solved problems. The README will report them with 
 | Always-live demo, a ball at least every 3 s | The free server sleeps, restarts and has a monthly hour limit | See "Sleeping" below |
 | Every ball to 50 clients within 1 s | 0.1 CPU; not measured yet | Tested on 24 Dec. A failure is reported, not hidden |
 | Full history for every client that asks for `since=0` | 5 GB of bandwidth a month | Every ball is sent, but heavy use could suspend the service (3.5) |
-| Persistent storage and a live link to 31 Jan | The free database expires after 30 days | Depends on O1. For Render, the replacement plan in section 5, currently **UNTESTED** |
+| Persistent storage and a live link to 31 Jan | Supabase pauses a free project after a week of inactivity and allows 500 MB. We found no stated expiry | The match writes a ball every 2.5 s while the server is awake. Size is checked weekly, and we keep our own backups (section 5), currently **UNTESTED** |
 
 **Gemini eligibility: not verified yet.** India is on Google's [list of available regions](https://ai.google.dev/gemini-api/docs/available-regions). [Google's terms](https://ai.google.dev/gemini-api/terms) also set general conditions about where an app's users are and their age. Whether those affect this project is an open check (table below), not an established limitation. Nothing in the design depends on the answer yet.
 
@@ -81,7 +73,7 @@ These are open conflicts, not solved problems. The README will report them with 
 | Render may restart a free service at any time | Same |
 | 750 free hours a month per workspace; January needs 744. Beyond that, free services are suspended until the next month | Same |
 | 0.1 CPU and 512 MB of memory | [Render](https://render.com/docs/compute-plans) |
-| Free Render Postgres: 1 GB, one per workspace, no provider backups, inaccessible after 30 days | [Render](https://render.com/docs/free) |
+| Free Supabase database: 500 MB of storage and 5 GB of bandwidth a month; paused after a week of inactivity | [Supabase](https://supabase.com/pricing) |
 | 5 GB of outbound bandwidth a month. Without a payment method, free services are then suspended for the rest of the month | Same |
 | WebSocket messages, web responses and **database exports to outside Render** all count as bandwidth | [Render](https://render.com/docs/outbound-bandwidth) |
 | `gemini-3.5-flash-lite` is available free of charge | [Google](https://ai.google.dev/gemini-api/docs/pricing) |
@@ -136,7 +128,7 @@ Points decide where extra effort goes. Build order follows dependencies, so auth
 
 ### 3.1 Stack [Y]
 
-TypeScript, Node, Fastify, `ws`, Postgres, and React built with Vite. **One service** serves the web app, `/api` and `/ws`. No Redis, separate queue system, second service or second AI provider. The server and database are both in Singapore.
+TypeScript, Node, Fastify, `ws`, Postgres, and React built with Vite. **One service** serves the web app, `/api` and `/ws`. No Redis, separate queue system, second service or second AI provider. The server (Render) and the database (Supabase) are both in Singapore.
 
 ### 3.2 Terms
 
@@ -523,7 +515,8 @@ The app is designed for phones first, with Live, Replay, Scorecard, Predict, Cha
 | Variable | Required | Purpose |
 |---|---|---|
 | `PORT` | Set by Render | Server port |
-| `DATABASE_URL` | Yes | Postgres connection |
+| `DATABASE_URL` | Yes | Postgres connection. On Render, Supabase's **session pooler** address, because its direct address needs IPv6 on the free plan. Any database on another computer is reached over TLS with certificate checking, which can't be switched off |
+| `DATABASE_CA_CERT` | For Supabase | Supabase's root certificate, as text. Its certificates aren't signed by a publicly trusted authority |
 | `JWT_SECRET` | Yes | Signs login tokens |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Yes | Creates the admin at startup |
 | `GEMINI_API_KEY` | For AI | From a project with **no billing account**. Without it, every AI feature uses its marked fallback |
@@ -575,6 +568,8 @@ erDiagram
 | last_seq | bigint | Highest `seq` given out; default 0 |
 | innings, over_no, score, wickets, legal_balls | integer | Current innings |
 | target | integer? | Set in innings 2 |
+
+**`schema_migrations`** records which numbered schema changes have been applied. They run before the server starts, one server at a time. Row level security is on for every table with no policies, so Supabase's own web API can't read them.
 
 **`match_cycles`** (one row per match played)
 
@@ -648,7 +643,7 @@ erDiagram
 | Restart | Current state rebuilt from at most about 250 balls |
 | `battingTeam`, `description`, `result` on the last ball | Worked out from stored fields, so not stored twice |
 
-**Estimated size by 31 Jan:** about 1.35 million balls. From the column types above, a row with a 100-character line takes about 235 bytes, so the table is about 320 MB and its main index about 40 MB. Commentary updates leave some dead space, so we plan for 360 to 475 MB. This is a calculation, checked against the real table on 24 Dec. The limit is 1 GB on Render or 500 MB on Supabase (O1). **No stored ball is deleted.** Size is checked weekly, with a warning at 400 MB. What to do at that point would be a new decision, not an automatic clean-up.
+**Estimated size by 31 Jan:** about 1.35 million balls. From the column types above, a row with a 100-character line takes about 235 bytes, so the table is about 320 MB and its main index about 40 MB. Commentary updates leave some dead space, so we plan for 360 to 475 MB. This is a calculation. A local measurement on 24 Dec gave 274 bytes a ball with commentary, about 371 MB in all, but 472 bytes straight after one bulk update of every line, so it must be measured again once commentary is built. Supabase's limit is 500 MB. **No stored ball is deleted.** Size is checked weekly, with a warning at 400 MB. What to do at that point would be a new decision, not an automatic clean-up.
 
 ---
 
@@ -701,16 +696,9 @@ This provides:
 - **Fair locking:** saving a prediction takes a shared lock on the same row, so it lands before the over starts or is refused.
 - **Crash safety:** everything commits together, and play resumes from the stored state.
 
-### Database backup, replacement and recovery
+### Database backup and recovery
 
-The **routine** and **unexpected loss** parts apply to either database. The planned replacement and its rehearsals apply only if O1 is decided as Render.
-
-**Status: UNTESTED.** This is a plan only. The label stays until both rehearsals below pass or, on Supabase, until a restore from the routine backups passes.
-
-| Rehearsal | Date | Result |
-|---|---|---|
-| 1: steps 1 to 4 | 24 Dec | Not run |
-| 2: all six steps | 26 Dec | Not run |
+**Status: UNTESTED.** This is a plan only, and nothing is built yet. The label stays until a restore from the routine backups passes, due 26 Dec.
 
 We don't rely on provider backups, so we make our own. Backups contain emails and password hashes: they stay on your PC, outside the repo.
 
@@ -720,28 +708,11 @@ We don't rely on provider backups, so we make our own. Backups contain emails an
 2. The other five tables are small and are exported in full. Everything is read from one consistent snapshot.
 3. The file counts as successful only when its row counts and checksum match and its balls join the previous file with no gap. Only then does the starting point move. A failed or missed day is covered by the next export.
 
-Restoring loads the files in order, with newer rows replacing older ones. A normal day adds about 8 MB. A full `pg_dump` is made only for rehearsals and the replacement. The fresh database at submission starts a new series.
-
-**Planned replacement**, by **20 Jan**, five days before a database created on 26 Dec expires
-
-Render allows one free database per workspace, so the old one must be deleted before the new one exists. That makes the check in step 3 essential.
-
-| Step | Action | Continue only if |
-|---|---|---|
-| 1 | Stop the match so nothing changes | The last `seq` stays the same |
-| 2 | Export with `pg_dump` | The command succeeds |
-| 3 | Restore to Postgres on your PC and compare | Row counts for all six tables, highest `seq`, leaderboard and last score **all match** |
-| 4 | Copy the export to a second place | Both files have the same checksum |
-| 5 | Delete the old database, create the new one in Singapore, import | The step 3 comparison passes again |
-| 6 | Update the connection setting, restart | Contract tests pass; next ball is last `seq` + 1; an old login works |
-
-Before step 5, any failure means restarting the match on the old database, with nothing lost. After it, the export is imported again, from the second copy if needed.
+Restoring loads the files in order, with newer rows replacing older ones. A normal day adds about 8 MB. A full `pg_dump` is made only for the rehearsal. The fresh database at submission starts a new series.
 
 **Unexpected loss:** restore the latest backup, raise `last_seq` well beyond any number already sent, and start a new match. `seq` still only increases, but everything since the last successful backup is lost. That is up to one day if the daily backups are succeeding, and more if they aren't.
 
-**Rehearsal:** steps 1 to 4 run on 24 Dec. All six run on 26 Dec, when the development database is replaced by the fresh one. The time taken and results go in the README. If either fails, the plan is fixed and that rehearsal is repeated.
-
-**If the replacement is missed,** the expired database can't be reached on the free plan, and recovery falls back to the latest backup.
+**Rehearsal:** on 26 Dec, restore the routine backups to Postgres on your PC and compare the row counts, highest `seq`, leaderboard and last score with the live database. The time taken and the result go in the README. If it fails, the plan is fixed and the rehearsal is repeated.
 
 ---
 
@@ -752,9 +723,9 @@ All mandatory features are due by **26 Dec**. Dates are checkpoints, not effort 
 | Date | Work | Done when |
 |---|---|---|
 | **23 Dec** (evening) | Repo, first commit, schema, auth, roles | Auth tests pass locally |
-| **24 Dec** | Ball size measured, then O1 decided. First free deployment, live simulator with **placeholder** probabilities, pipeline, WebSocket, reconnect, scoreboard | **50 clients pass on the live link**; backup steps 1 to 4 rehearsed (if Render); Gemini trial picks the commentary batch size and measures delay and token use; size per stored ball measured locally before O1 is decided; bandwidth and compression tests run, including WebSocket compression. A failure is recorded as an open problem |
+| **24 Dec** | Ball size measured, then O1 decided. First free deployment, live simulator with **placeholder** probabilities, pipeline, WebSocket, reconnect, scoreboard | **50 clients pass on the live link**; Gemini trial picks the commentary batch size and measures delay and token use; size per stored ball measured locally before O1 is decided; bandwidth and compression tests run, including WebSocket compression. A failure is recorded as an open problem |
 | **25 Dec** | Predictions, leaderboard, chat, moderation, **commentary** | Locking, scoring, chat-limit, late-commentary and batch-size tests pass; balls on the live link receive AI lines |
-| **26 Dec** | Ask, Replay, calibration, interface states, README, ARCHITECTURE, full database replacement rehearsal (if Render) | All contract tests pass live |
+| **26 Dec** | Ask, Replay, calibration, interface states, README, ARCHITECTURE, routine backups and a rehearsed restore | All contract tests pass live; a restore matches the live database |
 | **Then** | Offline scorecard bonus, fixes | Works on a phone with the network off |
 
 Placeholder probabilities keep calibration from delaying realtime work. Replacing them changes one file.
@@ -772,7 +743,7 @@ Read each day's code and note what broke, because the walkthrough asks about bot
 | Four days of work, with 25 and 26 Dec carrying the most | Cut only if the deadline forces it, in the order decided in O3 |
 | **50 clients request `since=0` after days of history** | The contract is met, but it is slow and could use up the month's bandwidth (3.5). Start fresh at submission, measure compression, and ask the organisers which `since` their test uses |
 | **Free hosting sleeps, restarts or is too slow** | No free fix is guaranteed. Load test on 24 Dec, and report the result |
-| **Free database expires before 31 Jan** | Replacement by 20 Jan (**untested until both rehearsals pass**) if O1 is Render |
+| **Supabase pauses the project, or it is lost** | A running match keeps it active. Our own daily backups, **untested until a restore passes** |
 | **Other services use up the shared Render hours** | Suspend those chosen in O2; check hours weekly |
 | Database reaches its storage limit | Warning at 400 MB, then a decision. No automatic deletion |
 | **The free Gemini quota is too small for every ball** | Larger batches if the trial allows; otherwise a growing queue, reported as an unmet requirement (3.11) |
@@ -819,7 +790,7 @@ Rules get unit tests; the pipeline and locking are tested against real Postgres.
 | AI limits | Requests per minute, tokens per minute and requests per day are each respected; many joins and reconnects cause at most one join request a minute; a timed-out batch is halved; retries stop at their reserve. Using up one feature's share switches only that feature to its fallback; fallbacks are never labelled AI; with no API key the match still runs; emails and phone numbers never reach Gemini |
 | Simulator | Same seed gives the same match; different seeds differ; 1,000 matches finish legally and meet the accuracy target; extreme chases stay within limits; no real player names |
 | Restart | Server stopped mid-over and at a match change: the rebuilt state equals the uninterrupted one. Two servers at once: one continuous stream. Free plan: wakes and resumes after sleeping |
-| Backup and replacement | Both rehearsals in section 5 (if O1 is Render); a restore from the incremental files matches the live database, including after a skipped day, a failed export and late AI lines; restoring an older backup never lowers `seq` |
+| Backup and restore | A restore from the incremental files matches the live database, including after a skipped day, a failed export and late AI lines; restoring an older backup never lowers `seq` |
 | Interface | 360 px and desktop widths, keyboard only, automated accessibility check, one real phone |
 
 ### Evidence required
@@ -830,7 +801,7 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 |---|---|---|---|
 | Compressed full history works on Render | Throwaway local prototype only | On the deployed service with 241,920 test balls: every ball arrives once and in order; meanwhile 50 clients still get live balls within 1 s; memory stays under 512 MB; the first full download after a restart is timed, and a real browser and Node both read the whole response | **Not run** |
 | Late commentary reaches clients after its block was compressed | Throwaway local prototype only | Lines are added to the first, a middle and the newest block, including during a download. The next full download contains each line on the right ball, with no ball missing or repeated. Connected clients get one `commentary` message per line, and a client that was offline gets the line after reconnecting | **Not run** |
-| Bandwidth stays under 5 GB a month | None | Usage is measured over at least an hour with no visitors and an hour with 10, from Render's usage page. The monthly projection, plus 20 full downloads, is under 5 GB. If Supabase is considered, the same test includes its traffic | **Not run** |
+| Bandwidth stays under 5 GB a month | None | Usage is measured over at least an hour with no visitors and an hour with 10, from Render's usage page. The monthly projection, plus 20 full downloads, is under 5 GB. The same test includes traffic to and from Supabase | **Not run** |
 | Slow moderation can't let a sixth message through | Throwaway simulation of the rule only | Bursts of six, sent together and one after another, with moderation delays of 0, 1 and 1.9 s, a timeout and an AI error. Every response takes under 2.5 s. The sixth always gets 429 and reaches nobody, the first five are handled normally, and sending works again after `Retry-After`. Repeated on the live link | **Not run** |
 | Commentary batch size | None | 20 batches in a row of the chosen size finish within 90 s with every line present | **Not run** |
 
@@ -850,11 +821,10 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 - [ ] Admin login sent privately
 - [ ] Three-line description
 - [ ] No payment method on Render and no billing on the Gemini project
-- [ ] Database replacement booked by 20 Jan (if O1 is Render)
 - [ ] README states every limitation in section 1, with measured results
 - [ ] Account limits in section 1 filled in
-- [ ] Both database rehearsals passed (if O1 is Render), or a restore from backups passed (if Supabase)
-- [ ] O1 and O2 decided, and O3 if work slipped
+- [ ] A restore from the routine backups passed
+- [ ] O2 decided, and O3 if work slipped
 - [ ] Every row of "Evidence required" passed, or reported in the README as a limitation
 - [ ] AI commentary share and delay measured on the live link
 - [ ] Chat shows the AI processing notice

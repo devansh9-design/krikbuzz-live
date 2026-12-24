@@ -11,7 +11,7 @@ One Node service serves the web app, the REST API and the WebSocket. Postgres st
 | Layer | Choice |
 |---|---|
 | Server | TypeScript, Node, Fastify, `ws` |
-| Database | Postgres. **Provider undecided:** Render or Supabase (SPEC section 1, O1) |
+| Database | Postgres on Supabase's free plan, Singapore, over TLS with certificate checking |
 | Web app | React, built with Vite |
 | AI | Gemini `gemini-3.5-flash-lite`, free tier only |
 | Hosting | Render free plan, Singapore |

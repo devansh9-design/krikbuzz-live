@@ -238,3 +238,15 @@ FINISH
 Prepared the code and stopped to wait for the live link. The server listens on every address on Render, checks the certificate of any remote database, uses at most 5 connections, and applies numbered migrations at startup. Row level security keeps Supabase's own web API from reading the tables, including the secret seeds. One fault was found in testing and fixed: the load test hung instead of failing when no ball ever arrived.
 
 A clean copy was built with `NODE_ENV=production` and run over TLS with 50 local clients for 50 s: no ball missing, repeated or out of order, although every database connection was cut part way. Supabase's Singapore pooler was refused without its root certificate and accepted with it. Not yet tested: Render itself, and a real Supabase login.
+
+## 24 Dec 2026, close codes on the live link
+
+**Prompt**
+
+````text
+Fix the WebSocket close-code issue on the live deployment. Ensure refused connections reliably receive close codes 4400 and 4404. Investigate the proxy timing issue and test the proposed 250 ms delay. Then rerun the 50-client load test without concurrent checks. Preserve existing limits and report actual results. Don't modify unrelated features.
+````
+
+**Response so far (summary)**
+
+The server now waits 250 ms before closing a refused connection. A new test covers the wait, that no balls are sent during it, and that a server stopping meanwhile still closes with 1001. All 155 tests pass locally. Whether the wait fixes the live link isn't known until it is deployed, and the load test hasn't been rerun yet. A burst of 60 test connections reached the free server while it was asleep, and Render answered with 429 (rate limited).

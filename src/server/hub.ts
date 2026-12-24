@@ -21,6 +21,8 @@ const MAX_UNSENT = 100;
 const MAX_HISTORY_READS = 4;
 const PING_MS = 25_000;
 const CLOSE_WAIT_MS = 2_000;
+/** On Render, a close sent straight after the connection opens never reaches the client. */
+const REFUSE_WAIT_MS = 250;
 
 interface QueuedBall {
   seq: number;
@@ -64,6 +66,12 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
   const clients = new Set<Client>();
   const readHistory = limited(MAX_HISTORY_READS);
   let closing = false;
+
+  /** If the server stops during the wait, the client gets 1001 instead. */
+  function refuse(socket: WebSocket, code: number, reason: string): void {
+    const timer = setTimeout(() => socket.close(code, reason), REFUSE_WAIT_MS);
+    socket.once('close', () => clearTimeout(timer));
+  }
 
   const isOpen = ({ socket }: Client) => socket.readyState === socket.OPEN;
 
@@ -231,12 +239,12 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
         socket.on('error', () => undefined);
         const matchIds = url.searchParams.getAll('matchId');
         if (matchIds.length !== 1 || !store.hasMatch(matchIds[0]!)) {
-          return socket.close(CLOSE.unknownMatch, 'There is no such match.');
+          return refuse(socket, CLOSE.unknownMatch, 'There is no such match.');
         }
         const sinces = url.searchParams.getAll('since');
         const since = sinces.length === 1 ? wholeNumber(sinces[0]) : null;
         if (sinces.length > 0 && since === null) {
-          return socket.close(CLOSE.invalidSince, 'since must be a whole number of 0 or more.');
+          return refuse(socket, CLOSE.invalidSince, 'since must be a whole number of 0 or more.');
         }
         join(socket, since);
       });
