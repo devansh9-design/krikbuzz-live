@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** One simulated innings can be played ball by ball, by clicking a button. Everything else in the description above is planned.
+**Status: early build.** Complete simulated T20 matches can be played one after another, ball by ball, by clicking a button. Every ball is saved in PostgreSQL, so play continues after a restart. Everything else in the description above is planned.
 
 **Live link:** not deployed yet
 
@@ -32,7 +32,11 @@ A feature is marked **Done** only once its tests pass on the live link.
 
 ## Setup
 
-Needs Node 22.12 or later, 24, or 26 (tested with Node 24.11 on Windows 11). No database or `.env` file is needed yet.
+Needs Node 22.12 or later, 24, or 26 (tested with Node 24.11 on Windows 11) and PostgreSQL on the same computer (tested with 17.12).
+
+1. Create two databases, `krikbuzz_dev` and `krikbuzz_test`. **The tests delete everything in the test one.**
+2. Copy `.env.example` to `.env` and put your PostgreSQL password in both URLs. Never commit `.env`.
+3. Run:
 
 ```
 npm install
@@ -41,7 +45,7 @@ npm run build
 npm start
 ```
 
-Then open http://localhost:3000 and click **Bowl next ball**. Stop the server with Ctrl+C. The match is held in memory, so each start begins a new innings.
+Then open http://localhost:3000 and click **Bowl next ball**. The tables and the first match are created at the first start. Stop the server with Ctrl+C; the next start carries on from the last saved ball.
 
 If port 3000 is in use, choose another one. In PowerShell:
 
@@ -49,20 +53,43 @@ If port 3000 is in use, choose another one. In PowerShell:
 $env:PORT = 3001; npm start
 ```
 
-The delivery probabilities are placeholders for now, so the scores aren't realistic yet.
+To bowl many balls at once, with or without the server running (temporary, for testing):
+
+```powershell
+npm run bowl -- 130
+```
+
+Refresh the page afterwards, because it doesn't update by itself yet.
 
 ### Environment variables
 
-Only `PORT` is used so far, and it is optional. The variables below are planned. `.env.example` will be added with the first feature that needs one, and the full list is in SPEC section 3.13.
+| Variable | Status | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Required | PostgreSQL connection. For now, only a database on this computer is accepted |
+| `TEST_DATABASE_URL` | Required by `npm test` | A separate local database with `test` in its name |
+| `PORT` | Optional | Default 3000 |
+| `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `GEMINI_API_KEY` | Planned | See SPEC section 3.13 |
 
-| Variable | Purpose |
+### API so far
+
+| Endpoint | Returns |
 |---|---|
-| `DATABASE_URL` | Postgres connection |
-| `JWT_SECRET` | Signs login tokens |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Creates the admin account at startup |
-| `GEMINI_API_KEY` | Turns on AI features. Without it, marked fallbacks are used |
+| `GET /api/health` | `{ "status": "ok" }` |
+| `GET /api/matches` | The current match |
+| `GET /api/matches/demo/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
+| `POST /api/dev/next-ball` | Bowls one ball. **Temporary**, until the timer replaces it |
 
-Never commit a real `.env` file.
+## Measured storage
+
+Measured locally on 24 Dec 2026 with PostgreSQL 17.12 and `pg_total_relation_size('balls')`, after 34,560 simulated balls (one day at one ball every 2.5 s, 144 finished matches). The last column multiplies by the 1.35 million balls estimated by 31 Jan.
+
+| `balls`, including its indexes | Total | Per ball | By 31 Jan |
+|---|---|---|---|
+| As stored now, without commentary | 6.9 MB | 200 bytes | about 270 MB |
+| With a 100-character line on every ball, compacted | 9.5 MB | 274 bytes | about 371 MB |
+| The same, straight after adding every line in one update | 16.3 MB | 472 bytes | about 637 MB |
+
+The commentary lines were filler text. The third row is a worst case, because one update rewrote every row at once; the real figure depends on how commentary is saved and must be measured again then. `match_cycles` and `matches` took 0.16 MB together.
 
 ## Test logins
 
@@ -73,7 +100,15 @@ Never commit a real `.env` file.
 
 ## Known limitations
 
-The project uses only free services, so some requirements can't be guaranteed. SPEC section 1 has the full list. Nothing has been measured yet; results will be added here.
+In this build:
+
+- The page updates only when you click or refresh. Balls bowled elsewhere don't appear by themselves.
+- Delivery probabilities are placeholders, so scores aren't realistic. Player profiles and the required run rate don't affect them yet.
+- When a match ends, the scoreboard moves straight to the next one. The result is shown, but not the final score.
+- `POST /api/matches/:id/simulate` and the `sandbox` match aren't built, because they need an admin login.
+- The full ball history is sent in blocks but isn't compressed or rate-limited yet.
+
+The project uses only free services, so some requirements can't be guaranteed. SPEC section 1 has the full list. Only storage has been measured so far (above).
 
 - The free server can sleep or restart, which pauses the demo.
 - The free AI quota may not cover every ball. Fallback lines are marked and don't count as AI.

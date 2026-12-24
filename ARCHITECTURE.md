@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: design only. Nothing here has been built or tested yet.**
+**Status: mostly design.** Built so far: the simulator, the ball pipeline without predictions or broadcasting, the `matches`, `match_cycles` and `balls` tables, and the REST endpoints listed in the README. A button stands in for the timer. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 

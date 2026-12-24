@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { formatOvers } from '../src/server/match.js';
 import {
   applyOutcome,
+  isInningsOver,
   newInnings,
   simulateDelivery,
   type InningsState,
   type Outcome,
   type SimulatedBall,
 } from '../src/server/simulator.js';
-import { GRANITE_FOXES, HARBOUR_KITES } from '../src/server/squads.js';
-import { isInningsOver } from '../src/shared/rules.js';
+import { GRANITE_FOXES, HARBOUR_KITES, SQUADS } from '../src/server/squads.js';
+import { formatOvers, oversAfter } from '../src/shared/rules.js';
 
 function playInnings(seed: string) {
   let state = newInnings(HARBOUR_KITES, GRANITE_FOXES);
   const balls: SimulatedBall[] = [];
   while (!isInningsOver(state)) {
-    const next = simulateDelivery(seed, balls.length + 1, state);
+    const next = simulateDelivery(seed, balls.length + 1, balls.length + 1, state);
     balls.push(next.ball);
     state = next.state;
   }
@@ -56,7 +56,13 @@ const runOut = (playerOut: string): Outcome => ({
 });
 
 describe('squads', () => {
-  it.each([HARBOUR_KITES, GRANITE_FOXES])('$team has 11 players and at least 5 bowlers', (squad) => {
+  it('has four teams, with no name used twice', () => {
+    expect(new Set(SQUADS.map((squad) => squad.team)).size).toBe(4);
+    const names = SQUADS.flatMap((squad) => squad.players.map((player) => player.name));
+    expect(new Set(names).size).toBe(44);
+  });
+
+  it.each(SQUADS)('$team has 11 players and at least 5 bowlers', (squad) => {
     expect(new Set(squad.players.map((player) => player.name)).size).toBe(11);
     expect(squad.players.filter((player) => player.bowls).length).toBeGreaterThanOrEqual(5);
     expect(squad.players.map((player) => player.name)).toContain(squad.wicketKeeper);
@@ -204,7 +210,7 @@ describe('wickets', () => {
   it('ends the innings at the tenth', () => {
     const { state } = script([bowled], { wickets: 9, nextBatter: 11 });
     expect(isInningsOver(state)).toBe(true);
-    expect(() => simulateDelivery('any', 1, state)).toThrow();
+    expect(() => simulateDelivery('any', 1, 1, state)).toThrow();
   });
 });
 
@@ -218,4 +224,14 @@ it.each([
   [120, '20.0'],
 ])('shows %i legal balls as %s', (legalBalls, text) => {
   expect(formatOvers(legalBalls)).toBe(text);
+});
+
+it.each([
+  [1, 1, false, '0.0'],
+  [5, 5, true, '4.5'],
+  [5, 6, true, '5.0'],
+  [6, 1, true, '5.1'],
+  [20, 6, true, '20.0'],
+])('labels over %i ball %i (legal: %s) as %s', (over, ball, legalBall, text) => {
+  expect(oversAfter({ over, ball, legalBall })).toBe(text);
 });

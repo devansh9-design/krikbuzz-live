@@ -1,21 +1,30 @@
 import { useEffect, useState } from 'react';
-import { isInningsOver } from '../shared/rules.js';
+import { oversAfter } from '../shared/rules.js';
 import type { Ball, Match } from '../shared/types.js';
-import { ApiError, bowlNextBall, getMatch } from './api.js';
+import { ApiError, bowlNextBall, getLatestBall, getMatch } from './api.js';
 
 const messageOf = (error: unknown) =>
   error instanceof ApiError ? error.message : 'Something went wrong.';
 
+interface View {
+  match: Match;
+  ball: Ball | null;
+}
+
+async function loadView(): Promise<View> {
+  const match = await getMatch();
+  return { match, ball: await getLatestBall(match) };
+}
+
 export function App() {
-  const [match, setMatch] = useState<Match | null>(null);
-  const [ball, setBall] = useState<Ball | null>(null);
+  const [view, setView] = useState<View | null>(null);
   const [bowling, setBowling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    getMatch().then(
-      (loaded) => active && setMatch(loaded),
+    loadView().then(
+      (loaded) => active && setView(loaded),
       (reason) => active && setError(`${messageOf(reason)} Refresh the page to try again.`),
     );
     return () => {
@@ -27,16 +36,9 @@ export function App() {
     setBowling(true);
     setError(null);
     try {
-      const next = await bowlNextBall();
-      setBall(next.ball);
-      setMatch(next.match);
+      setView(await bowlNextBall());
     } catch (reason) {
-      if (reason instanceof ApiError && reason.code === 'innings_over') {
-        // The innings ended in another tab, so fetch the final score.
-        await getMatch().then(setMatch, (failure) => setError(messageOf(failure)));
-      } else {
-        setError(messageOf(reason));
-      }
+      setError(messageOf(reason));
     } finally {
       setBowling(false);
     }
@@ -45,20 +47,22 @@ export function App() {
   return (
     <main>
       <p className="label">Simulated match</p>
-      {match && <Scoreboard match={match} />}
-      {match && <LatestBall ball={ball} match={match} />}
-      {!match && !error && <p role="status">Loading match…</p>}
+      {view && <Scoreboard match={view.match} />}
+      {view && <LatestBall {...view} />}
+      {!view && !error && <p role="status">Loading match…</p>}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      {match && (
-        <button type="button" onClick={bowl} disabled={bowling || isInningsOver(match)}>
+      {view && (
+        <button type="button" onClick={bowl} disabled={bowling}>
           {bowling ? 'Bowling…' : 'Bowl next ball'}
         </button>
       )}
-      {match && isInningsOver(match) && <p role="status">The innings is over.</p>}
+      {view?.match.lastResult && (
+        <p className="previous">Previous match: {view.match.lastResult}</p>
+      )}
     </main>
   );
 }
@@ -69,38 +73,62 @@ function Scoreboard({ match }: { match: Match }) {
       <h1>
         {match.team1} <span className="versus">v</span> {match.team2}
       </h1>
-      <p className="batting">{match.battingTeam} batting</p>
+      <p className="venue">{match.venue}</p>
+      <p className="batting">
+        {match.battingTeam} batting, {match.currentInnings === 1 ? 'first' : 'second'} innings
+      </p>
       <p className="score">
         {match.score}/{match.wickets}
       </p>
       <dl>
-        <div>
-          <dt>Overs</dt>
-          <dd>{match.overs}</dd>
-        </div>
-        <div>
-          <dt>Run rate</dt>
-          <dd>{match.runRate.toFixed(2)}</dd>
-        </div>
+        <Figure label="Overs" value={match.overs} />
+        <Figure label="Run rate" value={match.runRate.toFixed(2)} />
+        {match.target !== null && <Figure label="Target" value={match.target} />}
       </dl>
     </section>
   );
 }
 
-function LatestBall({ ball, match }: { ball: Ball | null; match: Match }) {
-  // After a refresh, or a ball bowled in another tab, this page doesn't have the latest ball.
-  const isLatest = ball !== null && ball.seq === match.lastSeq;
+function Figure({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+function LatestBall({ ball, match }: View) {
   return (
     <section className="latest" aria-live="polite">
       <h2>Latest ball</h2>
-      {isLatest ? (
+      {ball ? (
         <p>
-          {/* The score's overs text, so the sixth legal ball reads 6.0 in both places. */}
-          <strong>{match.overs}</strong> {ball.description}
+          <strong>{oversAfter(ball)}</strong> {ball.description}
         </p>
       ) : (
-        <p>{match.lastSeq > 0 ? 'Not available on this page.' : 'No ball bowled yet.'}</p>
+        <p>No ball bowled yet.</p>
       )}
+      {ball && <Change ball={ball} match={match} />}
     </section>
   );
+}
+
+/** Explains why the score has gone back to 0/0. */
+function Change({ ball, match }: { ball: Ball; match: Match }) {
+  if (ball.result) {
+    return (
+      <p className="change">
+        <strong>{ball.result}.</strong> The next match is ready.
+      </p>
+    );
+  }
+  if (ball.seq >= match.matchStartSeq && ball.innings < match.currentInnings) {
+    return (
+      <p className="change">
+        <strong>End of the first innings.</strong> {match.battingTeam} are chasing {match.target}.
+      </p>
+    );
+  }
+  return null;
 }

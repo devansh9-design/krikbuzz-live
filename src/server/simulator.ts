@@ -2,7 +2,6 @@
 
 import {
   BALLS_PER_OVER,
-  isInningsOver,
   MAX_OVERS_PER_BOWLER,
   MAX_WICKETS,
   OVERS_PER_INNINGS,
@@ -18,6 +17,9 @@ import { pickOne, pickWeighted, randomFor, type Random } from './random.js';
 import type { Squad } from './squads.js';
 
 export interface InningsState {
+  innings: 1 | 2;
+  /** First-innings total plus 1; null in the first innings. */
+  target: number | null;
   batting: Squad;
   bowling: Squad;
   score: number;
@@ -52,8 +54,15 @@ export interface Delivery {
   state: InningsState;
 }
 
-export function newInnings(batting: Squad, bowling: Squad): InningsState {
+/** With a target, this is the second innings. */
+export function newInnings(
+  batting: Squad,
+  bowling: Squad,
+  target: number | null = null,
+): InningsState {
   return {
+    innings: target === null ? 1 : 2,
+    target,
     batting,
     bowling,
     score: 0,
@@ -69,9 +78,23 @@ export function newInnings(batting: Squad, bowling: Squad): InningsState {
   };
 }
 
-export function simulateDelivery(seed: string, seq: number, state: InningsState): Delivery {
+export function isInningsOver(state: InningsState): boolean {
+  return (
+    state.wickets >= MAX_WICKETS ||
+    state.legalBalls >= OVERS_PER_INNINGS * BALLS_PER_OVER ||
+    (state.target !== null && state.score >= state.target)
+  );
+}
+
+/** `position` counts the deliveries of the match from 1, across both innings. */
+export function simulateDelivery(
+  seed: string,
+  position: number,
+  seq: number,
+  state: InningsState,
+): Delivery {
   if (isInningsOver(state)) throw new Error('The innings is over');
-  const random = randomFor(seed, seq);
+  const random = randomFor(seed, position);
   const ready = startOverIfNeeded(state, random);
   return applyOutcome(ready, seq, drawOutcome(ready, random));
 }
@@ -79,10 +102,13 @@ export function simulateDelivery(seed: string, seq: number, state: InningsState)
 function startOverIfNeeded(state: InningsState, random: Random): InningsState {
   const over = Math.floor(state.legalBalls / BALLS_PER_OVER) + 1;
   if (over === state.currentOver) return state;
-  const bowler = pickOne(random, availableBowlers(state));
+  return startOver(state, pickOne(random, availableBowlers(state)));
+}
+
+export function startOver(state: InningsState, bowler: string): InningsState {
   return {
     ...state,
-    currentOver: over,
+    currentOver: state.currentOver + 1,
     bowler,
     oversByBowler: {
       ...state.oversByBowler,
@@ -187,7 +213,7 @@ export function applyOutcome(state: InningsState, seq: number, outcome: Outcome)
     ball: {
       type: 'ball',
       seq,
-      innings: 1,
+      innings: state.innings,
       over: Math.floor(state.legalBalls / BALLS_PER_OVER) + 1,
       ball: (state.legalBalls % BALLS_PER_OVER) + 1,
       runs,
@@ -228,7 +254,7 @@ type Facts = Pick<
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 const count = (n: number, noun: string) => `${WORDS[n] ?? n} ${noun}${n === 1 || n === 0 ? '' : 's'}`;
 
-function describe(facts: Facts): string {
+export function describe(facts: Facts): string {
   const freeHit = facts.freeHit ? 'free hit, ' : '';
   return `${facts.bowler} to ${facts.striker}, ${freeHit}${describeResult(facts)}`;
 }

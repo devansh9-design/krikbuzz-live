@@ -66,6 +66,10 @@ export interface MatchesResponse {
   matches: Match[];
 }
 
+export interface BallsResponse {
+  balls: Ball[];
+}
+
 export interface NextBallResponse {
   ball: Ball;
   match: Match;

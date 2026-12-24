@@ -1,0 +1,74 @@
+// The three tables this feature needs, from SPEC section 4. Columns are ordered widest
+// first, because PostgreSQL would otherwise add padding to every ball.
+
+export const SCHEMA = `
+CREATE TABLE IF NOT EXISTS matches (
+  id          text    PRIMARY KEY CHECK (id IN ('demo', 'sandbox')),
+  mode        text    NOT NULL DEFAULT 'simulation' CHECK (mode = 'simulation'),
+  status      text    NOT NULL CHECK (status IN ('live', 'idle', 'completed')),
+  last_seq    bigint  NOT NULL DEFAULT 0 CHECK (last_seq >= 0),
+  cycle_no    integer NOT NULL DEFAULT 0 CHECK (cycle_no >= 0),
+  innings     integer NOT NULL DEFAULT 1 CHECK (innings IN (1, 2)),
+  over_no     integer NOT NULL DEFAULT 0 CHECK (over_no BETWEEN 0 AND 20),
+  score       integer NOT NULL DEFAULT 0 CHECK (score >= 0),
+  wickets     integer NOT NULL DEFAULT 0 CHECK (wickets BETWEEN 0 AND 10),
+  legal_balls integer NOT NULL DEFAULT 0 CHECK (legal_balls BETWEEN 0 AND 120),
+  target      integer CHECK (target > 0),
+  CHECK ((innings = 2) = (target IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS match_cycles (
+  match_id      text        NOT NULL REFERENCES matches (id),
+  cycle_no      integer     NOT NULL CHECK (cycle_no > 0),
+  seed          bigint      NOT NULL,
+  scenario      text        NOT NULL CHECK (scenario IN ('standard', 'extras', 'all_out', 'tie')),
+  team1         text        NOT NULL,
+  team2         text        NOT NULL CHECK (team2 <> team1),
+  venue         text        NOT NULL,
+  toss_winner   text        NOT NULL CHECK (toss_winner IN (team1, team2)),
+  toss_decision text        NOT NULL CHECK (toss_decision IN ('bat', 'bowl')),
+  first_seq     bigint      NOT NULL CHECK (first_seq > 0),
+  result        text,
+  started_at    timestamptz NOT NULL,
+  ended_at      timestamptz,
+  PRIMARY KEY (match_id, cycle_no),
+  UNIQUE (match_id, first_seq),
+  CHECK ((result IS NULL) = (ended_at IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS balls (
+  seq                 bigint      NOT NULL CHECK (seq > 0),
+  emitted_at          timestamptz NOT NULL,
+  commentary_retry_at timestamptz,
+  cycle_no            integer     NOT NULL,
+  innings             smallint    NOT NULL CHECK (innings IN (1, 2)),
+  over_no             smallint    NOT NULL CHECK (over_no BETWEEN 1 AND 20),
+  ball_no             smallint    NOT NULL CHECK (ball_no BETWEEN 1 AND 6),
+  batter_runs         smallint    NOT NULL CHECK (batter_runs >= 0),
+  extras              smallint    NOT NULL CHECK (extras >= 0),
+  runs                smallint    NOT NULL,
+  commentary_attempts smallint    NOT NULL DEFAULT 0 CHECK (commentary_attempts >= 0),
+  legal_ball          boolean     NOT NULL,
+  free_hit            boolean     NOT NULL,
+  match_id            text        NOT NULL,
+  striker             text        NOT NULL,
+  non_striker         text        NOT NULL,
+  bowler              text        NOT NULL,
+  extras_type         text        CHECK (extras_type IN ('wide', 'no_ball', 'bye', 'leg_bye')),
+  wicket_kind         text        CHECK (wicket_kind IN ('bowled', 'caught', 'lbw', 'run_out', 'stumped')),
+  player_out          text,
+  fielder             text,
+  commentary          text,
+  commentary_source   text        CHECK (commentary_source IN ('ai', 'fallback')),
+  PRIMARY KEY (match_id, seq),
+  FOREIGN KEY (match_id, cycle_no) REFERENCES match_cycles (match_id, cycle_no),
+  CHECK (runs = batter_runs + extras),
+  CHECK ((extras_type IS NULL) = (extras = 0)),
+  CHECK (legal_ball = (extras_type IS NULL OR extras_type IN ('bye', 'leg_bye'))),
+  CHECK ((wicket_kind IS NULL) = (player_out IS NULL)),
+  CHECK ((commentary IS NULL) = (commentary_source IS NULL))
+);
+
+CREATE INDEX IF NOT EXISTS balls_commentary_queue ON balls (match_id, seq)
+  WHERE commentary_source IS DISTINCT FROM 'ai' AND commentary_attempts < 5;
+`;

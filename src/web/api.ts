@@ -1,4 +1,11 @@
-import type { ErrorResponse, Match, MatchesResponse, NextBallResponse } from '../shared/types.js';
+import type {
+  Ball,
+  BallsResponse,
+  ErrorResponse,
+  Match,
+  MatchesResponse,
+  NextBallResponse,
+} from '../shared/types.js';
 
 /** Its message can be shown to the user. */
 export class ApiError extends Error {
@@ -27,6 +34,13 @@ export async function getMatch(): Promise<Match> {
   const { matches } = await request<MatchesResponse>('/api/matches', 'GET');
   if (!matches[0]) throw new ApiError('no_match', 'There is no match to show.');
   return matches[0];
+}
+
+/** The last ball bowled, or null before the first one. */
+export async function getLatestBall(match: Match): Promise<Ball | null> {
+  if (match.lastSeq === 0) return null;
+  const path = `/api/matches/${match.id}/balls?since=${match.lastSeq - 1}&limit=1`;
+  return (await request<BallsResponse>(path, 'GET')).balls[0] ?? null;
 }
 
 export const bowlNextBall = () => request<NextBallResponse>('/api/dev/next-ball', 'POST');

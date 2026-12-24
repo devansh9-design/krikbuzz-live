@@ -84,3 +84,43 @@ In this over and latest ball should both be same as over and no 5.6 instead 6.0F
 **Response (summary)**
 
 The latest-ball label now uses the same overs text as the score, so both read 5.5, then 6.0, then 6.1. All 36 tests passed, and the two matched on all 113 balls of an innings played in the browser. A wide or no-ball keeps the previous number, because it isn't a legal ball. The API's `over` and `ball` fields still follow SPEC 3.4 and count overs from 1. Nothing was committed.
+
+## 23 Dec 2026, persistent match flow: stopped before building
+
+**Prompt**
+
+````text
+Read SPEC.md sections 3.3, 3.4, 3.7, 3.9, 4 and 5, then inspect the existing code. SPEC.md is the source of truth.
+
+Build only the complete persistent cricket match flow: clicking **Bowl next ball** must save a delivery in local PostgreSQL, progress through two legal T20 innings, calculate the result, automatically start the next match and recover correctly after server restarts.
+
+Use only the three specified database tables: matches, match_cycles and balls. Implement four fictional squads, random match selection and seeds, correct extras, wickets, free hits, chase targets and match results. All ball writes must go through one atomic, concurrency-safe transaction with continuous sequence numbers.
+
+Use DATABASE_URL and TEST_DATABASE_URL. Stop if either is missing or unsafe. Never create a cloud database or expose random seeds.
+
+Implement the specified API endpoints, scoreboard updates and temporary `npm run bowl -- 130` testing command. Do not build WebSockets, authentication, predictions, chat, AI, replay or deployment.
+
+Run real PostgreSQL tests, verify recovery, concurrency and full-match simulation, measure storage using pg_total_relation_size, and update README. Do not modify SPEC.md, commit or push. Report actual test results, storage measurements, limitations and manual verification steps. Mark M2 as In Progress.
+````
+
+**Response (summary)**
+
+Stopped before writing any code, because `DATABASE_URL` and `TEST_DATABASE_URL` are both missing and the prompt says to stop in that case. PostgreSQL also isn't installed on this PC: there is no service, program folder or listener on port 5432. Nothing was built, tested or measured, and only this log changed. M2 already reads "In progress" in the README. The reply gave the steps to install PostgreSQL 17 locally, create `krikbuzz_dev` and `krikbuzz_test`, and put both URLs in a git-ignored `.env` file. It also noted that `POST .../simulate` needs an admin login, so it would be left out of this feature.
+
+## 24 Dec 2026, feature 2: persistent match flow
+
+**Prompt**
+
+````text
+ready, .env is in place
+````
+
+**Response (summary)**
+
+Built the flow from the previous prompt: every ball is saved in local PostgreSQL in one locked transaction, matches run through two innings to a result, and the next match starts in the same step. Added two squads (four in total), random teams, venue, toss and secret seed, `GET /api/matches/:id/balls`, a scoreboard with innings, target and result, and `npm run bowl -- 130`.
+
+All 96 tests passed against PostgreSQL 17.12, including 1,000 simulated matches, a restart before every ball of a match, four servers bowling at once, and a forced failure at a match's last ball. Separately, the real server was force-killed 12 times under load: 1,485 balls were stored with no gap, and none that had been confirmed was lost. In the browser at 360 px, 347 clicks crossed two match endings without an error.
+
+Testing found one fault, now fixed: losing a database connection during a transaction would have stopped the server. Storage was 200 bytes per ball without commentary, and 274 with a 100-character line after compacting (472 straight after one bulk update).
+
+Reported for review: the page doesn't update by itself; probabilities are placeholders and ignore profiles and required run rate; the final score isn't shown after a match ends; `simulate`, `sandbox`, and compression and rate limits for the full history are not built. Yesterday's in-memory server was still running on port 3000 and was left alone. Nothing was committed, and SPEC.md was not changed.

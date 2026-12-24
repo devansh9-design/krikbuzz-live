@@ -42,6 +42,16 @@ h1 {
   font-size: 0.875rem;
 }
 
+.venue,
+.previous {
+  color: #4a574f;
+  font-size: 0.875rem;
+}
+
+.change {
+  margin-top: 8px;
+}
+
 .batting {
   margin-top: 16px;
 }
@@ -74,7 +84,7 @@ dd {
   font-weight: 600;
 }
 
-/* Room for three lines, so the button doesn't move between balls. */
+/* Room for three lines, so the button rarely moves between balls. */
 .latest {
   min-height: 116px;
   margin: 24px 0 16px;

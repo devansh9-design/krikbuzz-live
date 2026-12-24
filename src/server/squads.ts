@@ -49,3 +49,59 @@ export const GRANITE_FOXES: Squad = {
     bowl('Bram Lindenroy'),
   ],
 };
+
+export const COPPER_HERONS: Squad = {
+  team: 'Copper Herons',
+  wicketKeeper: 'Rehaan Mossgrove',
+  players: [
+    bat('Callum Tidewater'),
+    bat('Aarav Hazelden'),
+    bat('Rehaan Mossgrove'),
+    bat('Fintan Umberley'),
+    bat('Nerav Stonebridge'),
+    bowl('Otis Larkmeadow'),
+    bowl('Samar Vinterholt'),
+    bowl('Desmond Quarrington'),
+    bowl('Ilan Reedmarsh'),
+    bowl('Kabir Ashbourne-Vale'),
+    bowl('Wren Dunmallow'),
+  ],
+};
+
+export const MIDNIGHT_BADGERS: Squad = {
+  team: 'Midnight Badgers',
+  wicketKeeper: 'Leander Frostwick',
+  players: [
+    bat('Advik Pinehurst'),
+    bat('Magnus Thornbury'),
+    bat('Sorrel Whitcastle'),
+    bat('Leander Frostwick'),
+    bat('Rishan Bellweather'),
+    bowl('Gideon Marlpit'),
+    bowl('Tavish Orchardson'),
+    bowl('Naveen Gorsefield'),
+    bowl('Barnaby Slatewell'),
+    bowl('Eshan Willowmere'),
+    bowl('Pascal Ironbridge'),
+  ],
+};
+
+export const SQUADS: readonly Squad[] = [
+  HARBOUR_KITES,
+  GRANITE_FOXES,
+  COPPER_HERONS,
+  MIDNIGHT_BADGERS,
+];
+
+export const VENUES: readonly string[] = [
+  'Saltmarsh Oval',
+  'Quarry Lane Ground',
+  'Heronsgate Park',
+  'Lantern Hill Stadium',
+];
+
+export function squadOf(team: string): Squad {
+  const squad = SQUADS.find((candidate) => candidate.team === team);
+  if (!squad) throw new Error(`There is no squad called ${team}`);
+  return squad;
+}
