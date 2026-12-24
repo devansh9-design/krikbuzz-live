@@ -5,7 +5,7 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 import { newCycle, nextDelivery, startMatch } from '../src/server/match.js';
 import { openStore, type MatchStore } from '../src/server/store.js';
 import type { Ball } from '../src/shared/types.js';
-import { newTestPool, wipe } from './helpers.js';
+import { bowlNext, newTestPool, SCHEMA, wipe } from './helpers.js';
 
 const pool = newTestPool();
 let store: MatchStore;
@@ -20,7 +20,7 @@ const count = async (sql: string) => Number((await pool.query(sql)).rows[0].coun
 
 async function playToResult(from: MatchStore): Promise<Ball[]> {
   const balls: Ball[] = [];
-  do balls.push((await from.bowl()).ball);
+  do balls.push(await bowlNext(from));
   while (balls.at(-1)!.result === null);
   return balls;
 }
@@ -75,7 +75,8 @@ it('sets up an empty database once when several servers start together', async (
 
 it('creates only the three tables', async () => {
   const { rows } = await pool.query(
-    `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
+    `SELECT tablename FROM pg_tables WHERE schemaname = $1 ORDER BY tablename`,
+    [SCHEMA],
   );
   expect(rows.map((row) => row.tablename)).toEqual(['balls', 'match_cycles', 'matches']);
 });
@@ -108,12 +109,16 @@ it('plays three matches in a row and stores exactly what it returned', async () 
 
 it('moves to the second innings with its target in one step', async () => {
   let runs = 0;
-  let next = await store.bowl();
-  for (; next.match.currentInnings === 1; next = await store.bowl()) runs += next.ball.runs;
-  runs += next.ball.runs;
-  expect(next.ball).toMatchObject({ innings: 1, result: null });
-  expect(next.match).toMatchObject({ target: runs + 1, score: 0, wickets: 0, currentOver: 0 });
-  expect(next.match.battingTeam).not.toBe(next.ball.battingTeam);
+  let ball: Ball;
+  let match;
+  do {
+    ball = await bowlNext(store);
+    match = await store.getMatch();
+    runs += ball.runs;
+  } while (match.currentInnings === 1);
+  expect(ball).toMatchObject({ innings: 1, result: null });
+  expect(match).toMatchObject({ target: runs + 1, score: 0, wickets: 0, currentOver: 0 });
+  expect(match.battingTeam).not.toBe(ball.battingTeam);
 }, 30_000);
 
 it('restarted before every ball, still plays the uninterrupted match', async () => {
@@ -129,13 +134,13 @@ it('restarted before every ball, still plays the uninterrupted match', async () 
   // A new store has nothing in memory, exactly like a new server.
   const played = [];
   for (let n = 0; n < expected.length; n++) {
-    const { emittedAt: _time, ...ball } = (await (await openStore(pool)).bowl()).ball;
+    const { emittedAt: _time, ...ball } = await bowlNext(await openStore(pool));
     played.push(ball);
   }
   expect(played).toEqual(expected);
 
   // And once more, just after the match changed.
-  const { ball } = await (await openStore(pool)).bowl();
+  const ball = await bowlNext(await openStore(pool));
   expect(ball).toMatchObject({ seq: expected.length + 1, innings: 1, over: 1, ball: 1 });
   await checkHistory(pool);
 }, 60_000);
@@ -144,18 +149,26 @@ it('gives one continuous stream when four servers bowl at once', async () => {
   const pools = Array.from({ length: 4 }, newTestPool);
   try {
     const servers = await Promise.all(pools.map(openStore));
-    const answers = await Promise.all(
-      servers.flatMap((server) => Array.from({ length: 200 }, () => server.bowl())),
+    const bowled: Ball[] = [];
+    let stale = 0;
+    await Promise.all(
+      servers.map(async (server) => {
+        for (;;) {
+          const { seq } = await server.getLast();
+          if (seq >= 800) return;
+          const ball = await server.bowl(seq);
+          if (ball === 'stale') stale++;
+          else bowled.push(ball);
+        }
+      }),
     );
-    const seqs = answers.map(({ ball }) => ball.seq).sort((a, b) => a - b);
-    expect(seqs).toEqual(Array.from({ length: 800 }, (_, index) => index + 1));
-
-    const stored = await store.getBalls(0, 5000);
-    const bySeq = answers.map(({ ball }) => ball).sort((a, b) => a.seq - b.seq);
-    expect(stored).toEqual(bySeq);
+    expect(stale).toBeGreaterThan(0);
+    bowled.sort((a, b) => a.seq - b.seq);
+    expect(bowled.map((ball) => ball.seq)).toEqual(Array.from({ length: 800 }, (_, i) => i + 1));
+    expect(await store.getBalls(0, 5000)).toEqual(bowled);
     await checkHistory(pool);
     // Rebuilding checks that every ball follows legally from the ones before it.
-    await (await openStore(pool)).bowl();
+    await bowlNext(await openStore(pool));
   } finally {
     await Promise.all(pools.map((other) => other.end()));
   }
@@ -171,7 +184,7 @@ it('saves nothing if any step fails, then bowls the same ball', async () => {
     expected = nextDelivery(state, ++lastSeq);
     state = expected.state;
   } while (expected.result === null);
-  for (let seq = 1; seq < lastSeq; seq++) await store.bowl();
+  for (let seq = 1; seq < lastSeq; seq++) await bowlNext(store);
 
   // Fail at the last write, after the ball, the result and the next match were written.
   await pool.query(`
@@ -180,7 +193,7 @@ it('saves nothing if any step fails, then bowls the same ball', async () => {
     CREATE TRIGGER fail BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION pg_temp_fail();`);
   const before = await store.getMatch();
   try {
-    await expect(store.bowl()).rejects.toThrow('forced failure');
+    await expect(bowlNext(store)).rejects.toThrow('forced failure');
   } finally {
     await pool.query('DROP TRIGGER fail ON matches; DROP FUNCTION pg_temp_fail()');
   }
@@ -188,7 +201,7 @@ it('saves nothing if any step fails, then bowls the same ball', async () => {
   expect(await count('SELECT count(*) FROM balls')).toBe(lastSeq - 1);
   expect(await count('SELECT count(*) FROM match_cycles WHERE result IS NOT NULL')).toBe(0);
 
-  const { ball } = await store.bowl();
+  const ball = await bowlNext(store);
   expect(ball).toMatchObject({ ...expected.ball, result: expected.result });
   await checkHistory(pool);
 }, 30_000);
@@ -199,24 +212,32 @@ it('recovers when the database drops every connection', async () => {
   other.on('error', (error) => lost.push(error.message));
   try {
     const server = await openStore(other);
-    for (let n = 0; n < 10; n++) await server.bowl();
+    for (let n = 0; n < 10; n++) await bowlNext(server);
     const admin = await pool.query(
       `SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
-       WHERE datname = current_database() AND pid <> pg_backend_pid()`,
+       WHERE application_name = '${SCHEMA}' AND pid <> pg_backend_pid()`,
     );
     expect(Number(admin.rows[0].count)).toBeGreaterThan(0);
-    const next = await server.bowl().catch(() => server.bowl());
-    expect(next.ball.seq).toBe(11);
+    const next = await bowlNext(server).catch(() => bowlNext(server));
+    expect(next.seq).toBe(11);
     await checkHistory(pool);
   } finally {
     await other.end();
   }
 });
 
+it('saves nothing and says "stale" when the last ball is not the expected one', async () => {
+  for (let n = 0; n < 3; n++) await bowlNext(store);
+  const before = await store.getMatch();
+  for (const wrong of [0, 2, 4]) expect(await store.bowl(wrong)).toBe('stale');
+  expect(await store.getMatch()).toEqual(before);
+  expect(await store.bowl(3)).toMatchObject({ seq: 4 });
+});
+
 it('refuses to continue from damaged history', async () => {
-  for (let n = 0; n < 20; n++) await store.bowl();
+  for (let n = 0; n < 20; n++) await bowlNext(store);
   await pool.query('DELETE FROM balls WHERE seq = 10');
-  await expect((await openStore(pool)).bowl()).rejects.toThrow('Stored ball');
-  await expect((await openStore(pool)).bowl()).rejects.toThrow('Stored ball');
+  await expect(bowlNext(await openStore(pool))).rejects.toThrow('Stored ball');
+  await expect(bowlNext(await openStore(pool))).rejects.toThrow('Stored ball');
   expect(await count('SELECT count(*) FROM balls')).toBe(19);
 });

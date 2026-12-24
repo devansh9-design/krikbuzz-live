@@ -4,14 +4,17 @@ import { SCHEMA } from './schema.js';
 /** Any number, as long as every server uses the same one. */
 const SCHEMA_LOCK = 7_310_001;
 
-export function createPool(connectionString: string): pg.Pool {
+export function createPool(connectionString: string, extra: pg.PoolConfig = {}): pg.Pool {
   const pool = new pg.Pool({
     connectionString,
     max: 10,
     connectionTimeoutMillis: 5_000,
     lock_timeout: 5_000,
+    // Without this, a connection that dies silently would stop the match forever.
+    query_timeout: 10_000,
     // If a server freezes mid-transaction, its lock is released.
     idle_in_transaction_session_timeout: 10_000,
+    ...extra,
   });
   // Without a listener, losing an idle connection would stop the server. The pool replaces it.
   pool.on('error', (error) => console.error('Lost a database connection:', safeError(error)));

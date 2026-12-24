@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** Complete simulated T20 matches can be played one after another, ball by ball, by clicking a button. Every ball is saved in PostgreSQL, so play continues after a restart. Everything else in the description above is planned.
+**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Everything else in the description above is planned.
 
 **Live link:** not deployed yet
 
@@ -21,8 +21,8 @@ A feature is marked **Done** only once its tests pass on the live link.
 | Feature | Status |
 |---|---|
 | M1 Auth and roles | Not started |
-| M2 Live feed and scoreboard | In progress |
-| M3 Realtime and reconnect | Not started |
+| M2 Live feed and scoreboard | In progress: works locally |
+| M3 Realtime and reconnect | In progress: works locally, [load test below](#load-test-local) |
 | M4 Predictions and leaderboard | Not started |
 | M5 Fan chat and moderation | Not started |
 | M6 AI commentary and Ask the match | Not started |
@@ -45,7 +45,7 @@ npm run build
 npm start
 ```
 
-Then open http://localhost:3000 and click **Bowl next ball**. The tables and the first match are created at the first start. Stop the server with Ctrl+C; the next start carries on from the last saved ball.
+Then open http://localhost:3000, in as many tabs as you like. The tables and the first match are created at the first start. Stop the server with Ctrl+C: it finishes the current ball first, and the next start carries on from there. Open pages show "Reconnecting" meanwhile, then catch up by themselves.
 
 If port 3000 is in use, choose another one. In PowerShell:
 
@@ -53,13 +53,11 @@ If port 3000 is in use, choose another one. In PowerShell:
 $env:PORT = 3001; npm start
 ```
 
-To bowl many balls at once, with or without the server running (temporary, for testing):
+To run the load test against a running server, with its address, the number of clients (default 50) and seconds (default 300):
 
 ```powershell
-npm run bowl -- 130
+npm run test:load -- http://localhost:3000 50 300
 ```
-
-Refresh the page afterwards, because it doesn't update by itself yet.
 
 ### Environment variables
 
@@ -68,6 +66,7 @@ Refresh the page afterwards, because it doesn't update by itself yet.
 | `DATABASE_URL` | Required | PostgreSQL connection. For now, only a database on this computer is accepted |
 | `TEST_DATABASE_URL` | Required by `npm test` | A separate local database with `test` in its name |
 | `PORT` | Optional | Default 3000 |
+| `BALL_INTERVAL_MS` | Optional | Time between balls. Default 2500; the server refuses to start above 3000 |
 | `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `GEMINI_API_KEY` | Planned | See SPEC section 3.13 |
 
 ### API so far
@@ -77,7 +76,24 @@ Refresh the page afterwards, because it doesn't update by itself yet.
 | `GET /api/health` | `{ "status": "ok" }` |
 | `GET /api/matches` | The current match |
 | `GET /api/matches/demo/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
-| `POST /api/dev/next-ball` | Bowls one ball. **Temporary**, until the timer replaces it |
+| `/ws?matchId=demo&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
+
+The WebSocket sends only `ball` messages for now, and ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
+
+## Load test (local)
+
+**Local result only.** Measured on 24 Dec 2026 with the server, PostgreSQL and all clients on one Windows 11 computer. It says nothing yet about the free server or a real network.
+
+50 clients for 5 minutes, 120 balls. 10 clients were cut off at random and reconnected with their last `seq`.
+
+| Check | Result | Limit |
+|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 |
+| First to last client receiving a ball | median 1 ms, 95% 2 ms, maximum 65 ms | 1 s |
+| Received after `emittedAt` | median 5 ms, 95% 7 ms, maximum 69 ms | Warning if the median is above 1 s |
+| Longest gap between balls | 2.54 s | 3 s |
+
+Balls received while catching up after a reconnect aren't timed. "Received after `emittedAt`" compares two clocks, so against a server on another computer it includes any difference between them. With fewer than 20 clients, half are cut off instead of 10.
 
 ## Measured storage
 
@@ -102,9 +118,10 @@ The commentary lines were filler text. The third row is a worst case, because on
 
 In this build:
 
-- The page updates only when you click or refresh. Balls bowled elsewhere don't appear by themselves.
 - Delivery probabilities are placeholders, so scores aren't realistic. Player profiles and the required run rate don't affect them yet.
-- When a match ends, the scoreboard moves straight to the next one. The result is shown, but not the final score.
+- When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
+- A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
+- Clients catching up each read history from the database. The shared history blocks in SPEC 3.5 aren't built.
 - `POST /api/matches/:id/simulate` and the `sandbox` match aren't built, because they need an admin login.
 - The full ball history is sent in blocks but isn't compressed or rate-limited yet.
 

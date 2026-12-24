@@ -70,11 +70,6 @@ export interface BallsResponse {
   balls: Ball[];
 }
 
-export interface NextBallResponse {
-  ball: Ball;
-  match: Match;
-}
-
 export interface ErrorResponse {
   error: { code: string; message: string };
 }

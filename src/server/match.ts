@@ -1,11 +1,11 @@
 // One T20 match as pure functions: no clock, network or database. Rules: SPEC 3.7 and 3.9.
 
 import { BALLS_PER_OVER, MAX_WICKETS } from '../shared/rules.js';
+import { closeInnings, isInningsOver } from '../shared/scoreboard.js';
 import type { Ball } from '../shared/types.js';
 import { pickOne, randomFor } from './random.js';
 import {
   applyOutcome,
-  isInningsOver,
   newInnings,
   simulateDelivery,
   startOver,
@@ -81,7 +81,8 @@ export function nextDelivery({ cycle, innings }: MatchState, seq: number): Match
 function afterBall(cycle: Cycle, innings: InningsState): Omit<MatchDelivery, 'ball'> {
   if (!isInningsOver(innings)) return { state: { cycle, innings }, result: null };
   if (innings.target === null) {
-    const chase = newInnings(innings.bowling, innings.batting, innings.score + 1);
+    const { target } = closeInnings(innings);
+    const chase = newInnings(innings.bowling, innings.batting, target);
     return { state: { cycle, innings: chase }, result: null };
   }
   return { state: { cycle, innings }, result: resultOf(innings, innings.target) };

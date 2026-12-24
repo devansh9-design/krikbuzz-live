@@ -6,6 +6,12 @@ import {
   MAX_WICKETS,
   OVERS_PER_INNINGS,
 } from '../shared/rules.js';
+import {
+  countBall,
+  isInningsOver,
+  newScoreboard,
+  type Scoreboard,
+} from '../shared/scoreboard.js';
 import type { Ball, Dismissal, DismissalKind, ExtrasType } from '../shared/types.js';
 import {
   phaseOf,
@@ -16,17 +22,9 @@ import {
 import { pickOne, pickWeighted, randomFor, type Random } from './random.js';
 import type { Squad } from './squads.js';
 
-export interface InningsState {
-  innings: 1 | 2;
-  /** First-innings total plus 1; null in the first innings. */
-  target: number | null;
+export interface InningsState extends Scoreboard {
   batting: Squad;
   bowling: Squad;
-  score: number;
-  wickets: number;
-  legalBalls: number;
-  /** The last over that has started; 0 before the first ball. */
-  currentOver: number;
   striker: string;
   nonStriker: string;
   /** Index in the batting order of the next player to come in. */
@@ -61,14 +59,9 @@ export function newInnings(
   target: number | null = null,
 ): InningsState {
   return {
-    innings: target === null ? 1 : 2,
-    target,
+    ...newScoreboard(target),
     batting,
     bowling,
-    score: 0,
-    wickets: 0,
-    legalBalls: 0,
-    currentOver: 0,
     striker: batting.players[0]!.name,
     nonStriker: batting.players[1]!.name,
     nextBatter: 2,
@@ -76,14 +69,6 @@ export function newInnings(
     oversByBowler: {},
     freeHit: false,
   };
-}
-
-export function isInningsOver(state: InningsState): boolean {
-  return (
-    state.wickets >= MAX_WICKETS ||
-    state.legalBalls >= OVERS_PER_INNINGS * BALLS_PER_OVER ||
-    (state.target !== null && state.score >= state.target)
-  );
 }
 
 /** `position` counts the deliveries of the match from 1, across both innings. */
@@ -189,14 +174,14 @@ export function applyOutcome(state: InningsState, seq: number, outcome: Outcome)
 
   const legalBall = extrasType !== 'wide' && extrasType !== 'no_ball';
   const runs = batterRuns + extras;
-  const wickets = state.wickets + (dismissal ? 1 : 0);
-  const legalBalls = state.legalBalls + (legalBall ? 1 : 0);
+  const over = Math.floor(state.legalBalls / BALLS_PER_OVER) + 1;
+  const board = countBall(state, { over, runs, wicket: dismissal !== null, legalBall });
 
   let nextStriker = striker;
   let nextNonStriker = nonStriker;
   let nextBatter = state.nextBatter;
   // After the tenth wicket nobody is left to come in, so the last pair stays as it was.
-  if (dismissal && wickets < MAX_WICKETS) {
+  if (dismissal && board.wickets < MAX_WICKETS) {
     const newBatter = state.batting.players[nextBatter]!.name;
     nextBatter += 1;
     if (dismissal.playerOut === striker) nextStriker = newBatter;
@@ -205,7 +190,7 @@ export function applyOutcome(state: InningsState, seq: number, outcome: Outcome)
 
   // The one-run penalty for a wide or no-ball isn't run, so it doesn't change the strike.
   const ranOdd = legalBall && runs % 2 === 1;
-  const overEnded = legalBall && legalBalls % BALLS_PER_OVER === 0;
+  const overEnded = legalBall && board.legalBalls % BALLS_PER_OVER === 0;
   if (ranOdd !== overEnded) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
 
   const facts = { striker, bowler, batterRuns, extras, extrasType, freeHit, dismissal };
@@ -214,7 +199,7 @@ export function applyOutcome(state: InningsState, seq: number, outcome: Outcome)
       type: 'ball',
       seq,
       innings: state.innings,
-      over: Math.floor(state.legalBalls / BALLS_PER_OVER) + 1,
+      over,
       ball: (state.legalBalls % BALLS_PER_OVER) + 1,
       runs,
       batterRuns,
@@ -235,9 +220,7 @@ export function applyOutcome(state: InningsState, seq: number, outcome: Outcome)
     },
     state: {
       ...state,
-      score: state.score + runs,
-      wickets,
-      legalBalls,
+      ...board,
       striker: nextStriker,
       nonStriker: nextNonStriker,
       nextBatter,

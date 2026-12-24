@@ -1,25 +1,28 @@
 import { afterAll, beforeEach, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/server/app.js';
-import { openStore } from '../src/server/store.js';
-import type { Ball, BallsResponse, NextBallResponse } from '../src/shared/types.js';
-import { newTestPool, wipe } from './helpers.js';
+import { startServer } from '../src/server/server.js';
+import { openStore, type MatchStore } from '../src/server/store.js';
+import type { Ball, BallsResponse } from '../src/shared/types.js';
+import { bowlNext, newTestPool, until, Viewer, wipe } from './helpers.js';
 
 const pool = newTestPool();
 let app: FastifyInstance;
+let store: MatchStore;
 let logged: string[];
 
 beforeEach(async () => {
   await wipe(pool);
   logged = [];
+  store = await openStore(pool);
   app = buildApp({
-    store: await openStore(pool),
+    store,
     logStream: { write: (line) => logged.push(line) },
   });
 });
 afterAll(() => pool.end());
 
-const bowl = () => app.inject({ method: 'POST', url: '/api/dev/next-ball' });
+const bowl = () => bowlNext(store);
 const ballsAfter = async (query: string) =>
   (await app.inject(`/api/matches/demo/balls${query}`)).json<BallsResponse>().balls;
 
@@ -58,9 +61,9 @@ it('returns every ball after since, in blocks, across matches', async () => {
   expect(await ballsAfter('')).toEqual([]);
   const bowled: Ball[] = [];
   // Exactly two blocks of 500, then one more ball.
-  for (let n = 0; n < 1000; n++) bowled.push((await bowl()).json<NextBallResponse>().ball);
+  for (let n = 0; n < 1000; n++) bowled.push(await bowl());
   expect(await ballsAfter('')).toEqual(bowled);
-  bowled.push((await bowl()).json<NextBallResponse>().ball);
+  bowled.push(await bowl());
   expect(bowled.filter((ball) => ball.result).length).toBeGreaterThanOrEqual(3);
 
   expect(await ballsAfter('')).toEqual(bowled);
@@ -90,31 +93,47 @@ it.each(['/api/unknown', '/api/matches/other/balls', '/api/matches/%00/balls'])(
   },
 );
 
-it('never returns or logs a seed, even when saving a match fails', async () => {
-  const responses = [await app.inject('/api/health'), await app.inject('/api/matches')];
-  let next;
-  do {
-    next = await bowl();
-    responses.push(next);
-  } while (next.json<NextBallResponse>().ball.result === null);
-  responses.push(await app.inject('/api/matches'), await app.inject('/api/matches/demo/balls'));
+it('no longer has the temporary endpoint', async () => {
+  const response = await app.inject({ method: 'POST', url: '/api/dev/next-ball' });
+  expect(response.statusCode).toBe(404);
+});
 
-  // This makes PostgreSQL report an error whose detail quotes the whole row, seed included.
-  await pool.query(`ALTER TABLE match_cycles ADD CONSTRAINT refuse CHECK (result IS NULL) NOT VALID`);
-  do {
-    next = await bowl();
-    responses.push(next);
-  } while (next.statusCode === 200);
-  expect(next.statusCode).toBe(500);
-  expect(next.json()).toEqual({
-    error: { code: 'internal_error', message: 'Something went wrong.' },
+it('never sends or logs a seed, even when saving a match fails', async () => {
+  const server = await startServer({
+    pool, port: 0, intervalMs: 1, logStream: { write: (line) => logged.push(line) },
   });
-  expect(logged.join('')).toContain('refuse');
+  const viewer = new Viewer(server.port, 0);
+  const seen: string[] = [];
+  const get = async (path: string) => {
+    const response = await fetch(`http://localhost:${server.port}${path}`);
+    const body = await response.text();
+    seen.push(JSON.stringify([...response.headers]) + body);
+    return { status: response.status, body };
+  };
+  try {
+    await until(() => viewer.balls.some((ball) => ball.result), 'a result');
+    // This makes PostgreSQL report an error whose detail quotes the whole row, seed included.
+    await pool.query(`ALTER TABLE match_cycles ADD CONSTRAINT refuse CHECK (result IS NULL) NOT VALID`);
+    await until(() => logged.join('').includes('refuse'), 'the failure to be logged');
+    for (const path of ['/api/health', '/api/matches', '/api/matches/demo/balls']) await get(path);
+    const { rows } = await pool.query('SELECT seed FROM match_cycles');
+    expect(rows.length).toBeGreaterThanOrEqual(2);
 
-  const { rows } = await pool.query('SELECT seed FROM match_cycles');
-  expect(rows).toHaveLength(2);
-  const seen = responses.map(({ headers, body }) => JSON.stringify(headers) + body).join('') + logged.join('');
-  expect(seen.toLowerCase()).not.toContain('seed');
-  expect(seen.toLowerCase()).not.toContain('cycle_no');
-  for (const { seed } of rows) expect(seen).not.toContain(seed);
+    await pool.query('ALTER TABLE match_cycles RENAME TO hidden');
+    const failed = await get('/api/matches');
+    await pool.query('ALTER TABLE hidden RENAME TO match_cycles');
+    expect(failed.status).toBe(500);
+    expect(JSON.parse(failed.body)).toEqual({
+      error: { code: 'internal_error', message: 'Something went wrong.' },
+    });
+
+    const everything = [...seen, ...viewer.frames, ...logged].join('');
+    expect(viewer.frames.length).toBeGreaterThan(100);
+    expect(everything.toLowerCase()).not.toContain('seed');
+    expect(everything.toLowerCase()).not.toContain('cycle_no');
+    for (const { seed } of rows) expect(everything).not.toContain(seed);
+  } finally {
+    viewer.drop();
+    await server.stop();
+  }
 }, 60_000);

@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the ball pipeline without predictions or broadcasting, the `matches`, `match_cycles` and `balls` tables, and the REST endpoints listed in the README. A button stands in for the timer. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline without predictions, the WebSocket hub for balls only, the live page, the `matches`, `match_cycles` and `balls` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -66,6 +66,8 @@ The client connects with the last `seq` it received. The server then:
 4. switches to live in the same uninterrupted step.
 
 Every ball is saved before it is broadcast, so it is in the history, the queue, or both. If it is in both, it is sent once. `since=0` works the same way, starting from the very first stored ball.
+
+Balls carry no score, so the page works it out from the current match's balls. The function it uses, in `src/shared/scoreboard.ts`, is also the one the server uses for the stored score, so there is one set of scoring rules.
 
 ## How invented statistics are prevented
 

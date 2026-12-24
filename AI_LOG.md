@@ -124,3 +124,82 @@ All 96 tests passed against PostgreSQL 17.12, including 1,000 simulated matches,
 Testing found one fault, now fixed: losing a database connection during a transaction would have stopped the server. Storage was 200 bytes per ball without commentary, and 274 with a 100-character line after compacting (472 straight after one bulk update).
 
 Reported for review: the page doesn't update by itself; probabilities are placeholders and ignore profiles and required run rate; the final score isn't shown after a match ends; `simulate`, `sandbox`, and compression and rate limits for the full history are not built. Yesterday's in-memory server was still running on port 3000 and was left alone. Nothing was committed, and SPEC.md was not changed.
+
+
+
+## 24 Dec 2026, feature 3: live balls and reconnect
+
+**Prompt**
+
+````text
+Read SPEC.md sections 3.4, 3.5, 3.6 ("Opening Live" and "Reconnect") and 5, then the existing code. SPEC.md is the source of truth.
+
+Build only this: I open the page → a new ball appears by itself every 2.5 s, in every open tab → after a lost connection, the missed balls arrive in order with no gaps or repeats.
+
+SERVER
+1. Timer: the next ball is due 2.5 s after the last ball's stored emittedAt, including across innings and match changes.
+   - BALL_INTERVAL_MS defaults to 2500; refuse to start above 3000.
+   - After downtime, bowl one ball at once and continue normally. Don't invent balls for the missed time.
+   - If the database fails, retry with a growing delay. Never crash or skip a seq.
+   - If the pipeline reports "stale", another server bowled that ball: reload, send the balls this server missed to its own clients, and reschedule.
+2. WebSocket /ws?matchId=&since= using ws, on the same port as the API. Send only "ball" messages for now.
+   - since missing = live only; 0 = every stored ball; N = every ball after N; beyond the latest = live only.
+   - Close codes: 4400 invalid since, 4404 unknown match, 1001 server stopping.
+   - Ignore anything clients send, and limit its size.
+   - Ping every 25 s and drop sockets that don't answer.
+3. History to live, exactly as in SPEC 3.5: start queueing BEFORE reading history, send history, send the queue without repeats, then switch to live in one uninterrupted step.
+   - Track the last seq sent to each socket. If the next ball isn't exactly one higher, read the missing ones from the database first.
+   - Send history in blocks of 500, and wait for a slow socket to drain before the next block. Live balls for other clients come first.
+   - If a queue passes 1,000 balls, drop it and continue from the database.
+4. Broadcast only after the commit.
+5. On shutdown, stop the timer, finish the current ball, close sockets with 1001, then exit.
+
+WEB APP
+6. Opening: read matchStartSeq, load the current match's balls over REST, then connect with the highest seq loaded. If there are none, use matchStartSeq - 1.
+7. Work out the scoreboard from the balls with one pure function in the shared code. The server must use the same function, so there is only one set of scoring rules. This replaces feature 1's rule that the browser never calculates the score, because ball messages carry no score.
+8. When a ball carries a result, show it, then load the new match's details from GET /api/matches.
+9. If a ball's seq isn't exactly one higher than the last, discard it and reconnect from the last good seq. If the server confirms the same jump, accept it.
+10. Reconnect after 1, 2, 5, then every 10 s. Show "Live" or "Reconnecting", and keep the last score visible.
+11. Show the latest ball and the current over's balls.
+
+REMOVE
+The "Bowl next ball" button, POST /api/dev/next-ball and npm run bowl.
+
+DO NOT BUILD
+Login, chat, predictions, AI, commentary messages, Replay, sandbox, compression, rate limits or deployment. If something seems missing, tell me instead of adding it.
+
+TESTS (real Postgres and real sockets; use a short interval where possible)
+- Every since case above gives the same balls as REST, except missing since, which is live only.
+- Balls released during a history send, and at the exact moment of switching to live: none missing, repeated or out of order.
+- Clients dropped at random, including during innings and match changes, recover fully.
+- A slow client and a queue over 1,000 don't delay other clients.
+- Two servers on one database give one continuous stream, and clients of both receive every ball.
+- Stopping mid-over and restarting continues from the next seq.
+- The browser's scoreboard equals GET /api/matches after every ball of several matches.
+- The seed is in no message.
+
+LOAD TEST SCRIPT
+Add npm run test:load -- <url> [clients] [seconds], default 50 clients and 300 s. It connects with no since, drops 10 clients at random during the run, and reconnects them with their last seq. Report:
+- missing, repeated and out-of-order balls
+- for each ball, the time between the first and last client receiving it
+- receive time minus emittedAt: median, 95th percentile and maximum. Say that clock differences between computers affect this one.
+- the longest gap between balls
+Exclude reconnect catch-up from the timings. Fail on any missing, repeated or out-of-order ball, a first-to-last spread above 1 s, or a gap above 3 s. If typical delay is above 1 s, show a clear warning.
+
+FINISH
+- Run npm install, npm test, npm run build and npm start, then the load test locally for 5 minutes. Fix what fails.
+- Update README. Keep M2 and M3 at "In progress", and label the result "local".
+- If AI_LOG.md exists, add this prompt and a short summary of your response.
+- Don't commit or push. I'll review it first.
+- Tell me what you built, the actual test and load-test output, anything that doesn't work, and how to check it myself.
+````
+
+**Response (summary)**
+
+Built the timer, the `/ws` feed with catch-up, a page that updates and reconnects by itself, one shared scoring function used by server and page, a clean shutdown, and `npm run test:load`. Removed the button, `POST /api/dev/next-ball` and `npm run bowl`.
+
+All 148 tests passed against PostgreSQL. Four deliberately broken versions of the feed were each caught by the tests, one only after its test was sharpened. The 5-minute local load test passed with 50 clients and 120 balls: none missing, repeated or out of order, at most 65 ms between the first and last client, and a longest gap of 2.54 s. In the browser, two tabs matched, and a page kept its score through a server stop and then caught up.
+
+Testing found one fault, now fixed: an API request in progress could keep a stopping server open for over a minute.
+
+Reported for review: a silently failed network is noticed only when the browser notices it; the final score disappears almost at once when the next match loads; the shared history blocks in SPEC 3.5 aren't built; nothing has been measured outside this computer. Nothing was committed, and SPEC.md was not changed.

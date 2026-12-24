@@ -1,21 +1,35 @@
 import { fileURLToPath } from 'node:url';
-import { buildApp } from './app.js';
-import { databaseUrl } from './config.js';
+import { ballInterval, databaseUrl } from './config.js';
 import { createPool } from './db.js';
+import { startServer } from './server.js';
 import { reportStartupError } from './startup.js';
-import { openStore } from './store.js';
 
-const port = Number(process.env.PORT ?? 3000);
+/** If the database hangs, stop anyway. A ball that wasn't saved is bowled again identically. */
+const STOP_WITHIN_MS = 10_000;
 
 try {
+  const intervalMs = ballInterval();
   const pool = createPool(databaseUrl());
-  const app = buildApp({
-    store: await openStore(pool),
+  const server = await startServer({
+    pool,
+    port: Number(process.env.PORT ?? 3000),
+    intervalMs,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
-  // Local only for now. Deployment will need host 0.0.0.0.
-  await app.listen({ port, host: 'localhost' });
-  console.log(`Krikbuzz Live is running at http://localhost:${port}`);
+  console.log(`Krikbuzz Live is running at http://localhost:${server.port}`);
+
+  let stopping = false;
+  const stop = async () => {
+    if (stopping) return;
+    stopping = true;
+    console.log('Stopping…');
+    setTimeout(() => process.exit(1), STOP_WITHIN_MS).unref();
+    await server.stop();
+    await pool.end();
+    process.exit(0);
+  };
+  // SIGBREAK is Ctrl+Break on Windows.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(signal, stop);
 } catch (error) {
   reportStartupError(error);
   process.exit(1);

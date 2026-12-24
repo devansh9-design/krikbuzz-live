@@ -5,6 +5,6 @@ export default defineConfig({
   root: 'src/web',
   plugins: [react()],
   build: { outDir: '../../dist/web', emptyOutDir: true },
-  // The test files share one database, so they run one at a time.
-  test: { root: '.', include: ['tests/**/*.test.ts'], fileParallelism: false },
+  // Each test process uses its own database schema, so the files can run at the same time.
+  test: { root: '.', include: ['tests/**/*.test.ts'] },
 });

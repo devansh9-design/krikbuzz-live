@@ -1,0 +1,286 @@
+// Sends balls to every connected client. How history joins on to live balls: SPEC 3.5.
+
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { Ball } from '../shared/types.js';
+import { wholeNumber } from './app.js';
+import { backoff, sleep } from './wait.js';
+import type { MatchStore } from './store.js';
+
+export const CLOSE = { invalidSince: 4400, unknownMatch: 4404, stopping: 1001 } as const;
+
+const HISTORY_BLOCK = 500;
+const MAX_QUEUE = 1000;
+/** Clients never need to send anything, so this only stops large messages being read. */
+const MAX_CLIENT_MESSAGE_BYTES = 1024;
+/** A live client with this many messages still unsent is slow, so its balls are queued. */
+const MAX_UNSENT = 100;
+/** Few reads at once, so clients catching up can't take every database connection or
+ *  the event loop's attention from the next live ball. */
+const MAX_HISTORY_READS = 4;
+const PING_MS = 25_000;
+const CLOSE_WAIT_MS = 2_000;
+
+interface QueuedBall {
+  seq: number;
+  text: string;
+}
+
+interface Client {
+  socket: WebSocket;
+  /** The last seq sent, or null if the client starts at the next live ball. */
+  sent: number | null;
+  /** False while history is being sent. Live balls then go into the queue. */
+  live: boolean;
+  queue: QueuedBall[];
+  /** The database may hold balls after `sent` that aren't in the queue. */
+  needsHistory: boolean;
+  /** The first ball published since this client joined. */
+  firstPublished: number | null;
+  /** Messages given to the socket but not yet passed to the network. */
+  unsent: number;
+  onDrain: (() => void) | null;
+  answered: boolean;
+}
+
+export interface Hub {
+  /** Handles the HTTP server's "upgrade" event. */
+  upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  /** Sends a ball that is already committed. Balls must be published in order. */
+  publish(ball: Ball): void;
+  /** Closes every client with 1001. */
+  close(): Promise<void>;
+}
+
+export interface HubOptions {
+  store: MatchStore;
+  onError(error: unknown, message: string): void;
+  pingMs?: number;
+}
+
+export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub {
+  const server = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES });
+  const clients = new Set<Client>();
+  const readHistory = limited(MAX_HISTORY_READS);
+  let closing = false;
+
+  const isOpen = ({ socket }: Client) => socket.readyState === socket.OPEN;
+
+  function send(client: Client, { seq, text }: QueuedBall): void {
+    client.sent = seq;
+    client.unsent++;
+    client.socket.send(text, () => {
+      client.unsent--;
+      // A slow client that is still receiving isn't dead, even if its ping is behind the balls.
+      client.answered = true;
+      if (client.unsent === 0) client.onDrain?.();
+    });
+  }
+
+  /** Resolves when the network has taken everything, or the socket has closed. */
+  function drained(client: Client): Promise<void> {
+    if (client.unsent === 0 || !isOpen(client)) return Promise.resolve();
+    return new Promise((resolve) => {
+      client.onDrain = () => {
+        client.onDrain = null;
+        resolve();
+      };
+    });
+  }
+
+  function join(socket: WebSocket, since: number | null): void {
+    const client: Client = {
+      socket,
+      sent: since,
+      live: since === null,
+      queue: [],
+      needsHistory: since !== null,
+      firstPublished: null,
+      unsent: 0,
+      onDrain: null,
+      answered: true,
+    };
+    socket.on('pong', () => (client.answered = true));
+    socket.on('close', () => {
+      clients.delete(client);
+      client.queue = [];
+      client.onDrain?.();
+    });
+    // From here on, every published ball reaches this client's queue. Only then is history read.
+    clients.add(client);
+    if (since !== null) void catchUp(client, true);
+  }
+
+  function publish(ball: Ball): void {
+    const queued = { seq: ball.seq, text: JSON.stringify(ball) };
+    for (const client of clients) {
+      if (!isOpen(client)) continue;
+      client.firstPublished ??= ball.seq;
+      client.sent ??= ball.seq - 1;
+      if (client.live) {
+        if (ball.seq <= client.sent) continue;
+        if (ball.seq === client.sent + 1 && client.unsent <= MAX_UNSENT) {
+          send(client, queued);
+          continue;
+        }
+        client.live = false;
+        client.queue.push(queued);
+        void catchUp(client, false);
+        continue;
+      }
+      client.queue.push(queued);
+      if (client.queue.length > MAX_QUEUE) {
+        client.queue = [];
+        client.needsHistory = true;
+      }
+    }
+  }
+
+  /** Runs until the client is live again. Only one runs for each client. */
+  async function catchUp(client: Client, checkStart: boolean): Promise<void> {
+    let failures = 0;
+    /** The queue starts beyond the next seq, so the database must say what is between. */
+    let gap = false;
+    while (isOpen(client)) {
+      try {
+        if (checkStart) {
+          const latest = (await readHistory(() => store.getLast())).seq;
+          checkStart = false;
+          if (client.sent! > latest) {
+            // Beyond the latest ball: live only.
+            const first = client.firstPublished;
+            client.sent = first === null ? null : first - 1;
+            // Unless the queue has overflowed, it still holds everything since the start.
+            client.needsHistory = first !== null && client.queue[0]?.seq !== first;
+          }
+        }
+        await drained(client);
+        if (!client.needsHistory) {
+          gap = !sendQueue(client);
+          if (!gap) return;
+        }
+
+        // publish() sets this again if the queue overflows during the read.
+        client.needsHistory = false;
+        let balls: Ball[];
+        try {
+          balls = await readHistory(() => store.getBalls(client.sent!, HISTORY_BLOCK));
+        } catch (error) {
+          client.needsHistory = true;
+          throw error;
+        }
+        if (!isOpen(client)) return;
+        for (const ball of balls) send(client, { seq: ball.seq, text: JSON.stringify(ball) });
+        if (balls.length === HISTORY_BLOCK) client.needsHistory = true;
+        if (gap && balls.length === 0 && !client.needsHistory && client.queue[0]) {
+          // Nothing is stored in between, so the jump is real.
+          client.sent = client.queue[0].seq - 1;
+        }
+        gap = false;
+        failures = 0;
+      } catch (error) {
+        onError(error, 'Could not read history for a client; trying again');
+        await sleep(backoff(failures++));
+      }
+    }
+  }
+
+  /**
+   * Sends the queue and switches to live. There is no await in here, so no ball can be
+   * published in between. Returns false if a ball is missing before the rest of the queue.
+   */
+  function sendQueue(client: Client): boolean {
+    for (const [index, queued] of client.queue.entries()) {
+      if (queued.seq <= client.sent!) continue;
+      if (queued.seq !== client.sent! + 1) {
+        client.queue = client.queue.slice(index);
+        return false;
+      }
+      send(client, queued);
+    }
+    client.queue = [];
+    client.live = true;
+    return true;
+  }
+
+  const pings = setInterval(() => {
+    for (const client of clients) {
+      if (!client.answered) {
+        client.socket.terminate();
+        continue;
+      }
+      client.answered = false;
+      if (isOpen(client)) client.socket.ping();
+    }
+  }, pingMs);
+
+  return {
+    publish,
+
+    upgrade(request, stream, head) {
+      const url = parseUrl(request.url);
+      if (closing || url?.pathname !== '/ws') {
+        stream.on('error', () => stream.destroy());
+        const status = closing ? '503 Service Unavailable' : '404 Not Found';
+        stream.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+        return;
+      }
+      server.handleUpgrade(request, stream, head, (socket) => {
+        // For example, a message over the size limit. ws closes the socket itself.
+        socket.on('error', () => undefined);
+        const matchIds = url.searchParams.getAll('matchId');
+        if (matchIds.length !== 1 || !store.hasMatch(matchIds[0]!)) {
+          return socket.close(CLOSE.unknownMatch, 'There is no such match.');
+        }
+        const sinces = url.searchParams.getAll('since');
+        const since = sinces.length === 1 ? wholeNumber(sinces[0]) : null;
+        if (sinces.length > 0 && since === null) {
+          return socket.close(CLOSE.invalidSince, 'since must be a whole number of 0 or more.');
+        }
+        join(socket, since);
+      });
+    },
+
+    async close() {
+      closing = true;
+      clearInterval(pings);
+      const sockets = [...server.clients];
+      const allClosed = Promise.all(
+        sockets.map((socket) => new Promise((resolve) => socket.once('close', resolve))),
+      );
+      for (const socket of sockets) socket.close(CLOSE.stopping, 'The server is stopping.');
+      const giveUp = setTimeout(() => {
+        for (const socket of sockets) socket.terminate();
+      }, CLOSE_WAIT_MS);
+      await allClosed;
+      clearTimeout(giveUp);
+    },
+  };
+}
+
+function parseUrl(path = '/'): URL | null {
+  try {
+    return new URL(path, 'http://localhost');
+  } catch {
+    return null;
+  }
+}
+
+/** Runs at most `most` tasks at once; the others wait their turn. */
+function limited(most: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (running >= most) await new Promise<void>((resolve) => waiting.push(resolve));
+    else running++;
+    try {
+      return await task();
+    } finally {
+      // The place passes straight to the next one waiting, if any.
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyOutcome,
-  isInningsOver,
   newInnings,
   simulateDelivery,
   type InningsState,
@@ -10,6 +9,7 @@ import {
 } from '../src/server/simulator.js';
 import { GRANITE_FOXES, HARBOUR_KITES, SQUADS } from '../src/server/squads.js';
 import { formatOvers, oversAfter } from '../src/shared/rules.js';
+import { isInningsOver } from '../src/shared/scoreboard.js';
 
 function playInnings(seed: string) {
   let state = newInnings(HARBOUR_KITES, GRANITE_FOXES);

@@ -1,66 +1,39 @@
 import { useEffect, useState } from 'react';
 import { oversAfter } from '../shared/rules.js';
 import type { Ball, Match } from '../shared/types.js';
-import { ApiError, bowlNextBall, getLatestBall, getMatch } from './api.js';
-
-const messageOf = (error: unknown) =>
-  error instanceof ApiError ? error.message : 'Something went wrong.';
-
-interface View {
-  match: Match;
-  ball: Ball | null;
-}
-
-async function loadView(): Promise<View> {
-  const match = await getMatch();
-  return { match, ball: await getLatestBall(match) };
-}
+import { startFeed, type FeedState } from './feed.js';
 
 export function App() {
-  const [view, setView] = useState<View | null>(null);
-  const [bowling, setBowling] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [{ view, connection, error }, setState] = useState<FeedState>({
+    view: null,
+    connection: null,
+    error: null,
+  });
 
   useEffect(() => {
-    let active = true;
-    loadView().then(
-      (loaded) => active && setView(loaded),
-      (reason) => active && setError(`${messageOf(reason)} Refresh the page to try again.`),
-    );
-    return () => {
-      active = false;
-    };
+    const feed = startFeed({ origin: window.location.origin, onChange: setState });
+    return () => feed.stop();
   }, []);
-
-  async function bowl() {
-    setBowling(true);
-    setError(null);
-    try {
-      setView(await bowlNextBall());
-    } catch (reason) {
-      setError(messageOf(reason));
-    } finally {
-      setBowling(false);
-    }
-  }
 
   return (
     <main>
-      <p className="label">Simulated match</p>
+      <div className="labels">
+        <p className="label">Simulated match</p>
+        <p role="status" className={`connection ${connection ?? ''}`}>
+          {connection === 'live' && 'Live'}
+          {connection === 'reconnecting' && 'Reconnecting'}
+        </p>
+      </div>
       {view && <Scoreboard match={view.match} />}
-      {view && <LatestBall {...view} />}
+      {view && <LatestBall ball={view.latest} match={view.match} />}
+      {view && view.over.length > 0 && <CurrentOver balls={view.over} />}
       {!view && !error && <p role="status">Loading match…</p>}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      {view && (
-        <button type="button" onClick={bowl} disabled={bowling}>
-          {bowling ? 'Bowling…' : 'Bowl next ball'}
-        </button>
-      )}
-      {view?.match.lastResult && (
+      {view?.match.lastResult && !view.latest?.result && (
         <p className="previous">Previous match: {view.match.lastResult}</p>
       )}
     </main>
@@ -98,7 +71,7 @@ function Figure({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-function LatestBall({ ball, match }: View) {
+function LatestBall({ ball, match }: { ball: Ball | null; match: Match }) {
   return (
     <section className="latest" aria-live="polite">
       <h2>Latest ball</h2>
@@ -119,11 +92,11 @@ function Change({ ball, match }: { ball: Ball; match: Match }) {
   if (ball.result) {
     return (
       <p className="change">
-        <strong>{ball.result}.</strong> The next match is ready.
+        <strong>{ball.result}.</strong> The next match is starting.
       </p>
     );
   }
-  if (ball.seq >= match.matchStartSeq && ball.innings < match.currentInnings) {
+  if (ball.innings < match.currentInnings) {
     return (
       <p className="change">
         <strong>End of the first innings.</strong> {match.battingTeam} are chasing {match.target}.
@@ -131,4 +104,30 @@ function Change({ ball, match }: { ball: Ball; match: Match }) {
     );
   }
   return null;
+}
+
+function CurrentOver({ balls }: { balls: Ball[] }) {
+  return (
+    <section aria-label={`Over ${balls[0]!.over}`}>
+      <h2>Over {balls[0]!.over}</h2>
+      <ol className="over">
+        {balls.map((ball) => (
+          <li key={ball.seq} className={ball.wicket ? 'wicket' : undefined}>
+            <span aria-hidden="true">{shortText(ball)}</span>
+            <span className="hidden">{ball.description}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** As on a scorecard: 4, W, wd, nb, 2b, 1lb. */
+function shortText({ wicket, extrasType, extras, batterRuns }: Ball): string {
+  if (wicket) return 'W';
+  if (extrasType === 'wide') return 'wd';
+  if (extrasType === 'no_ball') return 'nb';
+  if (extrasType === 'bye') return `${extras}b`;
+  if (extrasType === 'leg_bye') return `${extras}lb`;
+  return String(batterRuns);
 }

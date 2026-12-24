@@ -19,7 +19,7 @@ const HISTORY_BLOCK = 500;
 const errorBody = (code: string, message: string): ErrorResponse => ({ error: { code, message } });
 
 /** A whole number written in digits, or null. */
-function wholeNumber(value: unknown): number | null {
+export function wholeNumber(value: unknown): number | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
   const number = Number(value);
   return Number.isSafeInteger(number) ? number : null;
@@ -27,6 +27,8 @@ function wholeNumber(value: unknown): number | null {
 
 export function buildApp({ store, webRoot, logStream }: AppOptions): FastifyInstance {
   const app = Fastify({
+    // Otherwise a request in progress during a stop keeps the server open for over a minute.
+    forceCloseConnections: true,
     logger: {
       level: 'warn',
       serializers: { err: safeError },
@@ -81,9 +83,6 @@ export function buildApp({ store, webRoot, logStream }: AppOptions): FastifyInst
         .send(Readable.from(ballsJson(store, first)));
     },
   );
-
-  // TEMPORARY: remove in feature 3, when the timer replaces it.
-  app.post('/api/dev/next-ball', () => store.bowl());
 
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
   return app;

@@ -42,6 +42,25 @@ h1 {
   font-size: 0.875rem;
 }
 
+.labels {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.connection {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.connection.live {
+  color: #12613a;
+}
+
+.connection.reconnecting {
+  color: #a31515;
+}
+
 .venue,
 .previous {
   color: #4a574f;
@@ -84,7 +103,7 @@ dd {
   font-weight: 600;
 }
 
-/* Room for three lines, so the button rarely moves between balls. */
+/* Room for three lines, so the over below rarely moves between balls. */
 .latest {
   min-height: 116px;
   margin: 24px 0 16px;
@@ -98,32 +117,38 @@ h2 {
   font-weight: 400;
 }
 
-button {
-  width: 100%;
-  min-height: 48px;
-  margin-bottom: 12px;
-  border: 0;
-  border-radius: 6px;
-  background: #12613a;
-  color: #fff;
-  font: inherit;
+.over {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.over li {
+  min-width: 36px;
+  padding: 4px 8px;
+  border: 1px solid #c5cec8;
+  border-radius: 4px;
+  background: #fff;
   font-weight: 600;
-  cursor: pointer;
+  text-align: center;
 }
 
-button:hover:enabled {
-  background: #0d4a2c;
+.over .wicket {
+  border-color: #a31515;
+  background: #a31515;
+  color: #fff;
 }
 
-button:focus-visible {
-  outline: 3px solid #17211b;
-  outline-offset: 2px;
-}
-
-button:disabled {
-  background: #dde3df;
-  color: #56625b;
-  cursor: not-allowed;
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .error {

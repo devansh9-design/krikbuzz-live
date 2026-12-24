@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { databaseUrl, testDatabaseUrl } from '../src/server/config.js';
+import { ballInterval, databaseUrl, testDatabaseUrl } from '../src/server/config.js';
 
 const main = 'postgresql://user:hunter2@localhost:5432/krikbuzz_dev';
 const test = 'postgresql://user:hunter2@localhost:5432/krikbuzz_test';
@@ -36,4 +36,15 @@ it.each([
   ['the same database under another host name', test, test.replace('localhost', '127.0.0.1')],
 ])('refuses a TEST_DATABASE_URL that is %s', (_reason, value, dev) => {
   expect(() => testDatabaseUrl({ DATABASE_URL: dev, TEST_DATABASE_URL: value })).toThrow();
+});
+
+it('uses 2.5 s between balls unless told otherwise', () => {
+  expect(ballInterval({})).toBe(2500);
+  expect(ballInterval({ BALL_INTERVAL_MS: '' })).toBe(2500);
+  expect(ballInterval({ BALL_INTERVAL_MS: '20' })).toBe(20);
+  expect(ballInterval({ BALL_INTERVAL_MS: '3000' })).toBe(3000);
+});
+
+it.each(['3001', '0', '-5', '2.5', 'abc', '1e3', ' '])('refuses BALL_INTERVAL_MS=%s', (value) => {
+  expect(() => ballInterval({ BALL_INTERVAL_MS: value })).toThrow('BALL_INTERVAL_MS');
 });

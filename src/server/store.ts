@@ -2,8 +2,8 @@
 
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
-import { BALLS_PER_OVER, formatOvers } from '../shared/rules.js';
-import type { Ball, Match, NextBallResponse } from '../shared/types.js';
+import { scoreFields } from '../shared/scoreboard.js';
+import type { Ball, Match } from '../shared/types.js';
 import { createTables, inTransaction } from './db.js';
 import {
   battingTeam,
@@ -25,8 +25,19 @@ export interface MatchStore {
   hasMatch(id: string): boolean;
   /** Stored balls after `since`, in order. */
   getBalls(since: number, limit: number): Promise<Ball[]>;
-  /** Saves and returns the next delivery. */
-  bowl(): Promise<NextBallResponse>;
+  getLast(): Promise<LastBall>;
+  /**
+   * Saves and returns the next delivery. If the last ball isn't `expectedSeq`, another server
+   * has bowled since: nothing is saved, and the answer is "stale".
+   */
+  bowl(expectedSeq: number): Promise<Ball | 'stale'>;
+}
+
+export interface LastBall {
+  /** The highest seq given out; 0 before the first ball. */
+  seq: number;
+  /** When the last stored ball was bowled, or null if there is none. */
+  emittedAt: Date | null;
 }
 
 /** Creates the tables and the first match if they don't exist yet. */
@@ -48,9 +59,10 @@ export async function openStore(pool: pg.Pool): Promise<MatchStore> {
   // that nothing has happened since; otherwise the state is rebuilt from the database.
   let known: { state: MatchState; lastSeq: number } | null = null;
 
-  const bowlOnce = () =>
+  const bowlOnce = (expectedSeq: number) =>
     inTransaction(pool, async (client) => {
       const row = await lockMatch(client);
+      if (row.lastSeq !== expectedSeq) return null;
       const state =
         known?.lastSeq === row.lastSeq && known.state.cycle.cycleNo === row.cycleNo
           ? known.state
@@ -70,29 +82,20 @@ export async function openStore(pool: pg.Pool): Promise<MatchStore> {
       }
       await saveScore(client, next, seq);
 
-      const response: NextBallResponse = {
-        ball: { ...delivery.ball, result: delivery.result, emittedAt: now.toISOString() },
-        match: await readMatch(client),
-      };
-      return { response, known: { state: next, lastSeq: seq } };
+      const ball: Ball = { ...delivery.ball, result: delivery.result, emittedAt: now.toISOString() };
+      return { ball, known: { state: next, lastSeq: seq } };
     });
-
-  let queue: Promise<unknown> = Promise.resolve();
 
   return {
     getMatch: () => readMatch(pool),
     hasMatch: (id) => id === MATCH_ID,
     getBalls: (since, limit) => readBalls(pool, since, limit),
-    bowl() {
-      // One at a time within this server, so waiting requests don't use up the connections.
-      // Between servers, the row lock does the same job.
-      const run = queue.then(async () => {
-        const saved = await bowlOnce();
-        known = saved.known;
-        return saved.response;
-      });
-      queue = run.catch(() => undefined);
-      return run;
+    getLast: () => readLast(pool),
+    async bowl(expectedSeq) {
+      const saved = await bowlOnce(expectedSeq);
+      if (!saved) return 'stale';
+      known = saved.known;
+      return saved.ball;
     },
   };
 }
@@ -212,7 +215,19 @@ async function insertBall(client: pg.PoolClient, ball: SimulatedBall, cycleNo: n
   );
 }
 
-// The two reads below feed the API, so neither may select the seed.
+async function readLast(db: Queryable): Promise<LastBall> {
+  const { rows } = await db.query(
+    `SELECT m.last_seq, (SELECT b.emitted_at FROM balls b WHERE b.match_id = m.id
+                         ORDER BY b.seq DESC LIMIT 1) AS emitted_at
+     FROM matches m WHERE m.id = $1`,
+    [MATCH_ID],
+  );
+  const row = rows[0];
+  if (!row) throw new Error('The match is missing');
+  return { seq: toNumber(row.last_seq), emittedAt: row.emitted_at };
+}
+
+// The two reads below feed the API and the WebSocket, so neither may select the seed.
 
 async function readMatch(db: Queryable): Promise<Match> {
   const { rows } = await db.query(
@@ -234,19 +249,19 @@ async function readMatch(db: Queryable): Promise<Match> {
     team2: row.team2,
     status: row.status,
     venue: row.venue,
-    currentInnings: row.innings,
-    currentOver: row.over_no,
-    score: row.score,
-    wickets: row.wickets,
-    legalBalls: row.legal_balls,
-    runRate: runRate(row.score, row.legal_balls),
-    target: row.target,
+    ...scoreFields({
+      innings: row.innings,
+      currentOver: row.over_no,
+      score: row.score,
+      wickets: row.wickets,
+      legalBalls: row.legal_balls,
+      target: row.target,
+    }),
     battingTeam: battingTeam(tossOf(row), row.innings),
     mode: 'simulation',
     lastSeq: toNumber(row.last_seq),
     matchStartSeq: toNumber(row.first_seq),
     lastResult: row.last_result,
-    overs: formatOvers(row.legal_balls),
   };
 }
 
@@ -317,8 +332,3 @@ const tossOf = (row: pg.QueryResultRow) => ({
 
 /** node-postgres returns bigint columns as text. */
 const toNumber = (value: string): number => Number(value);
-
-export function runRate(score: number, legalBalls: number): number {
-  if (legalBalls === 0) return 0;
-  return Math.round((score * BALLS_PER_OVER * 100) / legalBalls) / 100;
-}

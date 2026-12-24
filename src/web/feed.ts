@@ -1,0 +1,210 @@
+// Keeps the current match up to date: opening, live balls and reconnecting (SPEC 3.5 and 3.6).
+// It doesn't use React, so the tests run exactly this code against a real server.
+
+import { addBall, newScoreboard, scoreFields, type Scoreboard } from '../shared/scoreboard.js';
+import type { Ball, Match } from '../shared/types.js';
+import { getBallsAfter, getMatch, messageOf } from './api.js';
+
+const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
+
+export interface FeedView {
+  /** Details from the server, with the score worked out from the balls. */
+  match: Match;
+  /** The latest ball. Just after a match ends, this is that match's last ball. */
+  latest: Ball | null;
+  /** The balls of the latest ball's over, oldest first. */
+  over: Ball[];
+}
+
+export interface FeedState {
+  view: FeedView | null;
+  /** Null until the first connection. */
+  connection: 'live' | 'reconnecting' | null;
+  error: string | null;
+}
+
+export interface FeedOptions {
+  /** Such as http://localhost:3000. */
+  origin: string;
+  onChange(state: FeedState): void;
+  retryDelaysMs?: readonly number[];
+}
+
+export interface Feed {
+  stop(): void;
+}
+
+export function startFeed(options: FeedOptions): Feed {
+  const { origin, onChange, retryDelaysMs = RETRY_DELAYS_MS } = options;
+
+  let state: FeedState = { view: null, connection: null, error: null };
+  let match: Match | null = null;
+  let board: Scoreboard = newScoreboard();
+  let latest: Ball | null = null;
+  let over: Ball[] = [];
+
+  /** The last good seq: every ball up to here has been counted. */
+  let lastSeq = 0;
+  /** A ball that didn't follow lastSeq. If the server sends it again, the jump is real. */
+  let refusedSeq: number | null = null;
+  /** After a match's last ball: the balls of the next match, until its details arrive. */
+  let next: { startSeq: number; balls: Ball[] } | null = null;
+
+  let socket: WebSocket | null = null;
+  let failures = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let detailsTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+
+  function show(change: Partial<FeedState> = {}): void {
+    if (stopped) return;
+    const view = match && {
+      match: { ...match, ...scoreFields(board), battingTeam: battingTeam(match), lastSeq },
+      latest,
+      over,
+    };
+    state = { ...state, ...change, view };
+    onChange(state);
+  }
+
+  /** The team in the current innings, which may not have had a ball yet. */
+  function battingTeam(details: Match): string {
+    const inThisMatch = latest !== null && latest.seq >= details.matchStartSeq;
+    if (!inThisMatch) return details.battingTeam;
+    if (latest!.innings === board.innings) return latest!.battingTeam;
+    return latest!.battingTeam === details.team1 ? details.team2 : details.team1;
+  }
+
+  const delay = (failed: number) => retryDelaysMs[Math.min(failed, retryDelaysMs.length - 1)]!;
+
+  /** Starts a match from its details and any balls it already has. */
+  function begin(details: Match, balls: Ball[]): void {
+    match = details;
+    board = newScoreboard();
+    over = [];
+    next = null;
+    balls.forEach(count);
+  }
+
+  function count(ball: Ball): void {
+    const sameOver = latest?.over === ball.over && latest.innings === ball.innings;
+    board = addBall(board, ball);
+    over = sameOver && over.length > 0 ? [...over, ball] : [ball];
+    latest = ball;
+  }
+
+  async function open(): Promise<void> {
+    try {
+      let details: Match;
+      let balls: Ball[];
+      do {
+        details = await getMatch(origin);
+        balls = await getBallsAfter(origin, details.id, details.matchStartSeq - 1);
+        // If that match has just ended, open the next one instead.
+      } while (!stopped && balls.some((ball) => ball.result));
+      if (stopped) return;
+      begin(details, balls);
+      lastSeq = balls.at(-1)?.seq ?? details.matchStartSeq - 1;
+      refusedSeq = null;
+      failures = 0;
+      show({ error: null });
+      connect();
+    } catch (error) {
+      if (stopped) return;
+      show({ error: `${messageOf(error)} Trying again…` });
+      timer = setTimeout(open, delay(failures++));
+    }
+  }
+
+  function connect(): void {
+    const url = new URL('/ws', origin);
+    url.protocol = url.protocol.replace('http', 'ws');
+    url.searchParams.set('matchId', match!.id);
+    url.searchParams.set('since', String(lastSeq));
+    const current = new WebSocket(url);
+    socket = current;
+    current.onopen = () => {
+      if (socket === current) show({ connection: 'live' });
+    };
+    current.onmessage = (event) => {
+      if (socket !== current) return;
+      const message = JSON.parse(event.data as string) as Ball;
+      if (message.type === 'ball') receive(message);
+    };
+    // Also follows every failed attempt.
+    current.onclose = () => {
+      if (socket === current) reconnect();
+    };
+  }
+
+  function reconnect(): void {
+    const old = socket;
+    socket = null;
+    old?.close();
+    show({ connection: 'reconnecting' });
+    timer = setTimeout(connect, delay(failures++));
+  }
+
+  function receive(ball: Ball): void {
+    if (ball.seq !== lastSeq + 1) {
+      if (ball.seq <= lastSeq || ball.seq !== refusedSeq) {
+        refusedSeq = ball.seq;
+        return reconnect();
+      }
+      // The server confirmed the jump, which can only follow a database restore. That starts
+      // a new match, so everything is loaded again.
+      const old = socket;
+      socket = null;
+      old?.close();
+      void open();
+      return;
+    }
+    refusedSeq = null;
+    failures = 0;
+    lastSeq = ball.seq;
+
+    if (next) next.balls.push(ball);
+    else count(ball);
+    if (ball.result) {
+      if (next) {
+        // Two matches ended before the details of the second arrived. Show the newer result.
+        latest = ball;
+        over = [ball];
+      }
+      next = { startSeq: ball.seq + 1, balls: [] };
+      void loadNextMatch();
+    }
+    show();
+  }
+
+  /** The final score and result stay on screen until the new match's details arrive. */
+  async function loadNextMatch(failed = 0): Promise<void> {
+    clearTimeout(detailsTimer);
+    const wanted = next?.startSeq;
+    try {
+      const details = await getMatch(origin);
+      // If a later match is already on, the balls on their way include another result, and
+      // that one loads its details.
+      if (stopped || next?.startSeq !== details.matchStartSeq) return;
+      begin(details, next.balls);
+      show({ error: null });
+    } catch (error) {
+      if (stopped || next?.startSeq !== wanted) return;
+      show({ error: `${messageOf(error)} Trying again…` });
+      detailsTimer = setTimeout(() => void loadNextMatch(failed + 1), delay(failed));
+    }
+  }
+
+  void open();
+
+  return {
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(detailsTimer);
+      const old = socket;
+      socket = null;
+      old?.close();
+    },
+  };
+}

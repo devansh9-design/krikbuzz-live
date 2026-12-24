@@ -10,7 +10,6 @@ import {
 } from '../src/server/match.js';
 import {
   applyOutcome,
-  isInningsOver,
   newInnings,
   startOver,
   type InningsState,
@@ -18,6 +17,7 @@ import {
   type SimulatedBall,
 } from '../src/server/simulator.js';
 import { GRANITE_FOXES, HARBOUR_KITES } from '../src/server/squads.js';
+import { addBall, isInningsOver, newScoreboard } from '../src/shared/scoreboard.js';
 
 function playMatch(cycle: Cycle) {
   let state = startMatch(cycle);
@@ -75,6 +75,20 @@ it('plays 1,000 legal matches, with the right winner', () => {
   // Proves that the checks above met every team and every kind of result.
   expect(teams.size).toBe(4);
   expect([...results].sort()).toEqual(['runs', 'tie', 'wickets']);
+});
+
+it('gives the same scoreboard from the balls alone as the server has, after every ball', () => {
+  for (let n = 0; n < 300; n++) {
+    let state = startMatch(newCycle(`board-${n}`, 1, 1));
+    let board = newScoreboard();
+    for (let seq = 1, result: string | null = null; result === null; seq++) {
+      const next = nextDelivery(state, seq);
+      ({ state, result } = next);
+      board = addBall(board, next.ball);
+      const { innings, target, score, wickets, legalBalls, currentOver } = state.innings;
+      expect(board).toEqual({ innings, target, score, wickets, legalBalls, currentOver });
+    }
+  }
 });
 
 it('gives the same match for the same seed, wherever its seq starts', () => {
