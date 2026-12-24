@@ -98,8 +98,8 @@ class Client {
   /** Cuts the connection without a goodbye, waits, then reconnects from the last seq. */
   async dropFor(ms) {
     // Without a ball there is no seq to continue from.
-    while (!finished && !(this.isOpen && this.last !== null)) await pause(50);
-    if (finished) return;
+    while (!timeIsUp && !(this.isOpen && this.last !== null)) await pause(50);
+    if (timeIsUp) return;
     const old = this.socket;
     this.socket = null;
     this.isOpen = false;
@@ -110,6 +110,7 @@ class Client {
   }
 }
 
+let timeIsUp = false;
 let finished = false;
 const clients = Array.from({ length: clientCount }, () => new Client());
 
@@ -140,6 +141,7 @@ const drops = chosen.map(async (client) => {
 });
 await pause(durationMs);
 const endedAt = Date.now();
+timeIsUp = true;
 clearInterval(progress);
 await Promise.all(drops);
 

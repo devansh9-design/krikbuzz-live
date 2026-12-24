@@ -67,6 +67,7 @@ const faults: Fault[] = [
     name: 'a match that stops', expected: 'more than 3 s between balls',
     play: (n, send) => n <= 12 && send(n),
   },
+  { name: 'a server that never sends a ball', expected: 'no balls to check', clients: 4, play: () => {} },
   { name: 'a delay for everyone', expected: 'WARNING', age: 1500, play: (n, send) => send(n) },
 ];
 

@@ -1,36 +1,58 @@
+import { X509Certificate } from 'node:crypto';
+
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
 /** Its message is safe to show: it never contains the connection string. */
 export class ConfigError extends Error {}
 
-/**
- * Only a local PostgreSQL is accepted for now, so a mistake can't reach a cloud database.
- * Deployment will need this rule changed on purpose.
- */
-function localDatabase(name: string, value: string | undefined): { url: string; database: string } {
-  if (!value) throw new ConfigError(`${name} is not set. See "Setup" in README.md.`);
-  let url: URL;
-  let database: string;
-  try {
-    url = new URL(value);
-    database = decodeURIComponent(url.pathname.slice(1));
-  } catch {
-    throw new ConfigError(`${name} is not a valid URL.`);
-  }
-  if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
-    throw new ConfigError(`${name} must start with postgresql://`);
-  }
-  if (!LOCAL_HOSTS.includes(url.hostname)) {
-    throw new ConfigError(`${name} must point to PostgreSQL on this computer.`);
-  }
-  // Parameters such as ?host= would override the host checked above.
-  if (url.search) throw new ConfigError(`${name} must not have parameters after "?".`);
-  if (!database) throw new ConfigError(`${name} must include a database name.`);
-  return { url: value, database };
+interface Database {
+  url: string;
+  name: string;
+  isLocal: boolean;
 }
 
-export function databaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  return localDatabase('DATABASE_URL', env.DATABASE_URL).url;
+function parseDatabase(variable: string, value: string | undefined): Database {
+  if (!value) throw new ConfigError(`${variable} is not set. See "Setup" in README.md.`);
+  let url: URL;
+  let name: string;
+  try {
+    url = new URL(value);
+    name = decodeURIComponent(url.pathname.slice(1));
+  } catch {
+    throw new ConfigError(
+      `${variable} is not a valid URL. Special characters in the password must be percent-encoded.`,
+    );
+  }
+  if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
+    throw new ConfigError(`${variable} must start with postgresql://`);
+  }
+  // Parameters such as ?host= or ?sslmode= would override the checks made here.
+  if (url.search) throw new ConfigError(`${variable} must not have parameters after "?".`);
+  if (!name) throw new ConfigError(`${variable} must include a database name.`);
+  return { url: value, name, isLocal: LOCAL_HOSTS.includes(url.hostname) };
+}
+
+export interface DatabaseSettings {
+  url: string;
+  /** False only for a database on this computer. */
+  ssl: false | { rejectUnauthorized: true; ca?: string };
+}
+
+/** Any database on another computer is reached over TLS, and its certificate is always checked. */
+export function databaseSettings(env: NodeJS.ProcessEnv = process.env): DatabaseSettings {
+  const { url, isLocal } = parseDatabase('DATABASE_URL', env.DATABASE_URL);
+  if (isLocal) return { url, ssl: false };
+  if (!env.DATABASE_CA_CERT) return { url, ssl: { rejectUnauthorized: true } };
+  // Some places that store variables keep line breaks as the two characters \n.
+  const ca = env.DATABASE_CA_CERT.replaceAll('\\n', '\n').trim();
+  try {
+    new X509Certificate(ca);
+  } catch {
+    throw new ConfigError(
+      'DATABASE_CA_CERT is not a certificate. Paste the whole file, including its BEGIN and END lines.',
+    );
+  }
+  return { url, ssl: { rejectUnauthorized: true, ca } };
 }
 
 const MAX_BALL_INTERVAL_MS = 3000;
@@ -48,12 +70,15 @@ export function ballInterval(env: NodeJS.ProcessEnv = process.env): number {
 
 /** Tests delete everything in this database, so it must be clearly marked and separate. */
 export function testDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const main = localDatabase('DATABASE_URL', env.DATABASE_URL);
-  const test = localDatabase('TEST_DATABASE_URL', env.TEST_DATABASE_URL);
-  if (!/(^|_)test($|_)/.test(test.database)) {
+  const main = parseDatabase('DATABASE_URL', env.DATABASE_URL);
+  const test = parseDatabase('TEST_DATABASE_URL', env.TEST_DATABASE_URL);
+  if (!test.isLocal) {
+    throw new ConfigError('TEST_DATABASE_URL must point to PostgreSQL on this computer.');
+  }
+  if (!/(^|_)test($|_)/.test(test.name)) {
     throw new ConfigError('TEST_DATABASE_URL must name a test database, such as krikbuzz_test.');
   }
-  if (test.database === main.database) {
+  if (test.name === main.name) {
     throw new ConfigError('TEST_DATABASE_URL and DATABASE_URL must name different databases.');
   }
   return test.url;

@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { scoreFields } from '../shared/scoreboard.js';
 import type { Ball, Match } from '../shared/types.js';
-import { createTables, inTransaction } from './db.js';
+import { inTransaction, migrate } from './db.js';
 import {
   battingTeam,
   newCycle,
@@ -40,9 +40,9 @@ export interface LastBall {
   emittedAt: Date | null;
 }
 
-/** Creates the tables and the first match if they don't exist yet. */
+/** Applies any migrations, and creates the first match if they don't exist yet. */
 export async function openStore(pool: pg.Pool): Promise<MatchStore> {
-  await createTables(pool);
+  await migrate(pool);
   await inTransaction(pool, async (client) => {
     await client.query(
       `INSERT INTO matches (id, status) VALUES ($1, 'live') ON CONFLICT (id) DO NOTHING`,

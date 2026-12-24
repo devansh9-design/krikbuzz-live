@@ -1,7 +1,10 @@
-// The three tables this feature needs, from SPEC section 4. Columns are ordered widest
-// first, because PostgreSQL would otherwise add padding to every ball.
+// Migrations, applied in order. Never edit one that has been deployed; add another. The old
+// server is still running when a new one is applied, so it must work with the result.
 
-export const SCHEMA = `
+// The tables built so far, from SPEC section 4. Columns are ordered widest first, because
+// PostgreSQL would otherwise add padding to every ball. IF NOT EXISTS is for databases
+// created before migrations were numbered.
+const TABLES = `
 CREATE TABLE IF NOT EXISTS matches (
   id          text    PRIMARY KEY CHECK (id IN ('demo', 'sandbox')),
   mode        text    NOT NULL DEFAULT 'simulation' CHECK (mode = 'simulation'),
@@ -72,3 +75,14 @@ CREATE TABLE IF NOT EXISTS balls (
 CREATE INDEX IF NOT EXISTS balls_commentary_queue ON balls (match_id, seq)
   WHERE commentary_source IS DISTINCT FROM 'ai' AND commentary_attempts < 5;
 `;
+
+// Supabase can serve tables over its own web API. With row level security on and no policy,
+// that API sees no rows, so it can't reveal a seed. This server owns the tables, so it is exempt.
+const BLOCK_SUPABASE_API = `
+ALTER TABLE matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_cycles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE balls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE schema_migrations ENABLE ROW LEVEL SECURITY;
+`;
+
+export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API];

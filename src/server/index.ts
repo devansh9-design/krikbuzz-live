@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { ballInterval, databaseUrl } from './config.js';
+import { ballInterval, databaseSettings } from './config.js';
 import { createPool } from './db.js';
 import { startServer } from './server.js';
 import { reportStartupError } from './startup.js';
@@ -9,14 +9,18 @@ const STOP_WITHIN_MS = 10_000;
 
 try {
   const intervalMs = ballInterval();
-  const pool = createPool(databaseUrl());
+  const { url, ssl } = databaseSettings();
+  const pool = createPool(url, { ssl });
+  // Render sets RENDER, and needs every address. Elsewhere, only this computer can connect.
+  const host = process.env.RENDER ? '0.0.0.0' : 'localhost';
   const server = await startServer({
     pool,
+    host,
     port: Number(process.env.PORT ?? 3000),
     intervalMs,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
-  console.log(`Krikbuzz Live is running at http://localhost:${server.port}`);
+  console.log(`Krikbuzz Live is running at http://${host}:${server.port}`);
 
   let stopping = false;
   const stop = async () => {

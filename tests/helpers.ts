@@ -26,7 +26,8 @@ export async function wipe(pool: pg.Pool): Promise<void> {
   if (!/(^|_)test($|_)/.test(rows[0].name)) throw new Error('Refusing to wipe a non-test database');
   await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
   await pool.query(
-    `DROP TABLE IF EXISTS ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches`,
+    `DROP TABLE IF EXISTS ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
+       ${SCHEMA}.schema_migrations`,
   );
 }
 

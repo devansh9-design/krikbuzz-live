@@ -63,7 +63,8 @@ npm run test:load -- http://localhost:3000 50 300
 
 | Variable | Status | Purpose |
 |---|---|---|
-| `DATABASE_URL` | Required | PostgreSQL connection. For now, only a database on this computer is accepted |
+| `DATABASE_URL` | Required | PostgreSQL connection. Any database that isn't on this computer is reached over TLS, with its certificate checked |
+| `DATABASE_CA_CERT` | For Supabase | The database's root certificate, as text |
 | `TEST_DATABASE_URL` | Required by `npm test` | A separate local database with `test` in its name |
 | `PORT` | Optional | Default 3000 |
 | `BALL_INTERVAL_MS` | Optional | Time between balls. Default 2500; the server refuses to start above 3000 |

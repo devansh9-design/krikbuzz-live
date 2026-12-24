@@ -203,3 +203,38 @@ All 148 tests passed against PostgreSQL. Four deliberately broken versions of th
 Testing found one fault, now fixed: an API request in progress could keep a stopping server open for over a minute.
 
 Reported for review: a silently failed network is noticed only when the browser notices it; the final score disappears almost at once when the next match loads; the shared history blocks in SPEC 3.5 aren't built; nothing has been measured outside this computer. Nothing was committed, and SPEC.md was not changed.
+
+## 24 Dec 2026, first deployment: Render and Supabase
+
+**Prompt**
+
+````text
+Read SPEC.md sections 1, 3.13 and 5. The database provider is: Supabase.
+
+Do only this: make the existing app deploy on one free Render web service in Singapore, then test it with 50 clients on the live link. Add no product features.
+
+1. Prepare the code:
+   - Listen on 0.0.0.0 and Render's PORT.
+   - The build must work when NODE_ENV is production, including TypeScript and Vite.
+   - Run migrations before the server starts. This must be safe if the old and new servers overlap.
+   - Use an encrypted database connection with certificate checking on. If that fails, tell me; don't switch checking off.
+   - Keep the connection pool small, and recover from dropped connections.
+   - Never log DATABASE_URL or the seed.
+2. Run the production build locally first.
+3. Give me exact Render dashboard steps: region, free plan, build command, start command, health check path /api/health and environment variables. I'll enter the secrets myself. Never ask me to paste them here, and don't add a payment method or a paid service.
+4. Stop and wait for me to send the live link.
+5. Then run npm run test:load -- <live link> for 5 minutes with 50 clients. Also check /api/health, both match endpoints and close codes 4400 and 4404.
+6. If something fails, show me the measurements and the likely cause before changing the design. Don't loosen the pass limits.
+
+FINISH
+- Put the live link and measured results in README, with the date and any failure. Mark M2 or M3 "Done" only if every part of it in SPEC works on the live link; otherwise say what is left.
+- Record O1 as decided in SPEC.md and update the parts that depend on it.
+- If AI_LOG.md exists, add this prompt and a short summary of your response.
+- Don't commit or push without asking me.
+````
+
+**Response so far (summary)**
+
+Prepared the code and stopped to wait for the live link. The server listens on every address on Render, checks the certificate of any remote database, uses at most 5 connections, and applies numbered migrations at startup. Row level security keeps Supabase's own web API from reading the tables, including the secret seeds. One fault was found in testing and fixed: the load test hung instead of failing when no ball ever arrived.
+
+A clean copy was built with `NODE_ENV=production` and run over TLS with 50 local clients for 50 s: no ball missing, repeated or out of order, although every database connection was cut part way. Supabase's Singapore pooler was refused without its root certificate and accepted with it. Not yet tested: Render itself, and a real Supabase login.

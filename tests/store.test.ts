@@ -73,12 +73,49 @@ it('sets up an empty database once when several servers start together', async (
   expect(await count('SELECT count(*) FROM match_cycles')).toBe(1);
 });
 
-it('creates only the three tables', async () => {
+it('creates only the three tables and the list of migrations', async () => {
   const { rows } = await pool.query(
     `SELECT tablename FROM pg_tables WHERE schemaname = $1 ORDER BY tablename`,
     [SCHEMA],
   );
-  expect(rows.map((row) => row.tablename)).toEqual(['balls', 'match_cycles', 'matches']);
+  expect(rows.map((row) => row.tablename)).toEqual(['balls', 'match_cycles', 'matches', 'schema_migrations']);
+});
+
+it('upgrades a database from before migrations, keeping its balls', async () => {
+  for (let n = 0; n < 5; n++) await bowlNext(store);
+  const before = await store.getBalls(0, 10);
+  await pool.query('DROP TABLE schema_migrations');
+  const upgraded = await openStore(pool);
+  expect(await upgraded.getBalls(0, 10)).toEqual(before);
+  expect(await bowlNext(upgraded)).toMatchObject({ seq: 6 });
+});
+
+it('starts while another server holds the match, when there is nothing to migrate', async () => {
+  // Any schema change would need a lock that this open transaction refuses.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN; SELECT * FROM matches, match_cycles');
+    await openStore(pool);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});
+
+it('lets no other database user read a table, even when allowed to select', async () => {
+  const client = await pool.connect();
+  try {
+    await client.query(`BEGIN; CREATE ROLE ${SCHEMA}_api; GRANT USAGE ON SCHEMA ${SCHEMA} TO ${SCHEMA}_api;
+      GRANT SELECT ON ALL TABLES IN SCHEMA ${SCHEMA} TO ${SCHEMA}_api`);
+    expect((await client.query('SELECT * FROM match_cycles')).rows).toHaveLength(1);
+    await client.query(`SET LOCAL ROLE ${SCHEMA}_api`);
+    for (const table of ['matches', 'match_cycles', 'balls', 'schema_migrations']) {
+      expect((await client.query(`SELECT * FROM ${table}`)).rows).toEqual([]);
+    }
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 });
 
 it('plays three matches in a row and stores exactly what it returned', async () => {
