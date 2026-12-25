@@ -1,12 +1,31 @@
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
-import type { Ball, BallsResponse, ErrorResponse, MatchesResponse } from '../shared/types.js';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import type {
+  AuthResponse, Ball, BallsResponse, ErrorResponse, MatchesResponse, MatchId, SimulateResponse, User,
+} from '../shared/types.js';
+import type { Accounts } from './accounts.js';
 import { safeError } from './db.js';
-import type { MatchStore } from './store.js';
+import { ApiError, invalid } from './errors.js';
+import { createLoginLimit } from './login-limit.js';
+import type { MatchStore, MatchStores } from './store.js';
+import { loginRequest, signupRequest, simulateRequest } from './validation.js';
+import { visitorAddress } from './visitor-address.js';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Set by requireLogin. */
+    user: User | null;
+  }
+}
 
 export interface AppOptions {
-  store: MatchStore;
+  stores: MatchStores;
+  accounts: Accounts;
+  /** Called when an admin has started a match. */
+  onStarted?(id: MatchId): void;
+  /** On Render, the visitor's address comes from a header that its proxy sets. */
+  onRender?: boolean;
   /** Folder of the built web app. Tests leave it out. */
   webRoot?: string;
   /** Where log lines go. Tests use it to check that nothing secret is logged. */
@@ -25,7 +44,16 @@ export function wholeNumber(value: unknown): number | null {
   return Number.isSafeInteger(number) ? number : null;
 }
 
-export function buildApp({ store, webRoot, logStream }: AppOptions): FastifyInstance {
+export const isMatchId = (id: string | undefined): id is MatchId => id === 'demo' || id === 'sandbox';
+
+function matchIdOf(request: FastifyRequest): MatchId {
+  const { id } = request.params as { id: string };
+  if (!isMatchId(id)) throw new ApiError(404, 'not_found', 'There is no such match.');
+  return id;
+}
+
+export function buildApp(options: AppOptions): FastifyInstance {
+  const { stores, accounts, onStarted, onRender = false, webRoot, logStream } = options;
   const app = Fastify({
     // Otherwise a request in progress during a stop keeps the server open for over a minute.
     forceCloseConnections: true,
@@ -37,6 +65,9 @@ export function buildApp({ store, webRoot, logStream }: AppOptions): FastifyInst
   });
 
   app.setErrorHandler<Error & { statusCode?: number }>((error, request, reply) => {
+    if (error instanceof ApiError) {
+      return reply.code(error.status).headers(error.headers).send(errorBody(error.code, error.message));
+    }
     if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
       return reply.code(400).send(errorBody('invalid_request', 'The request is not valid.'));
     }
@@ -47,31 +78,92 @@ export function buildApp({ store, webRoot, logStream }: AppOptions): FastifyInst
     reply.code(404).send(errorBody('not_found', 'Not found.')),
   );
 
+  // An empty body is allowed where the body is optional. Fastify would refuse it.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (body === '') done(null, undefined);
+    else parseJson(request, body as string, done);
+  });
+
+  app.decorateRequest('user', null);
+
+  /** For any endpoint that needs a login. The user is read from the database every time. */
+  async function requireLogin(request: FastifyRequest): Promise<void> {
+    const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
+    request.user = token ? await accounts.userOf(token) : null;
+    if (!request.user) throw new ApiError(401, 'unauthorized', 'Log in to do this.');
+  }
+
+  /** Use it after requireLogin. */
+  async function requireAdmin(request: FastifyRequest): Promise<void> {
+    if (request.user?.role !== 'admin') {
+      throw new ApiError(403, 'forbidden', 'Only an admin can do this.');
+    }
+  }
+
+  async function requireMatch(request: FastifyRequest): Promise<void> {
+    matchIdOf(request);
+  }
+
   app.get('/api/health', () => ({ status: 'ok' }));
 
+  app.post('/api/auth/signup', async (request, reply): Promise<AuthResponse> => {
+    const welcome = await accounts.signup(signupRequest(request.body));
+    if (!welcome) throw new ApiError(409, 'email_taken', 'That email already has an account.');
+    reply.code(201);
+    return welcome;
+  });
+
+  const loginLimit = createLoginLimit();
+  app.post('/api/auth/login', async (request): Promise<AuthResponse> => {
+    const { email, password } = loginRequest(request.body);
+    // An address has no spaces, so two different pairs can't give the same key.
+    const attempt = loginLimit.start(`${visitorAddress(request, onRender)} ${email}`);
+    if (!attempt.allowed) {
+      throw new ApiError(429, 'rate_limited', 'Too many failed logins. Try again later.', {
+        'Retry-After': String(attempt.retryAfterSeconds),
+      });
+    }
+    let welcome: AuthResponse | null;
+    try {
+      welcome = await accounts.login(email, password);
+    } catch (error) {
+      attempt.forget(); // The server failed, not the password.
+      throw error;
+    }
+    if (!welcome) throw new ApiError(401, 'invalid_credentials', 'Wrong email or password.');
+    attempt.forget();
+    return welcome;
+  });
+
+  // These checks run before the body is read, so a bad body can't hide a 401, 403 or 404.
+  app.post(
+    '/api/matches/:id/simulate',
+    { onRequest: [requireLogin, requireAdmin, requireMatch] },
+    async (request, reply): Promise<SimulateResponse> => {
+      const matchId = matchIdOf(request);
+      const status = await stores[matchId].start(simulateRequest(request.body));
+      if (status === 'started') onStarted?.(matchId);
+      reply.code(202);
+      return { status, matchId };
+    },
+  );
+
   app.get('/api/matches', async (): Promise<MatchesResponse> => ({
-    matches: [await store.getMatch()],
+    matches: await Promise.all([stores.demo.getMatch(), stores.sandbox.getMatch()]),
   }));
 
-  app.get<{ Params: { id: string }; Querystring: { since?: unknown; limit?: unknown } }>(
+  app.get<{ Querystring: { since?: unknown; limit?: unknown } }>(
     '/api/matches/:id/balls',
     async (request, reply) => {
-      if (!store.hasMatch(request.params.id)) {
-        return reply.code(404).send(errorBody('not_found', 'There is no such match.'));
-      }
+      const store = stores[matchIdOf(request)];
       const { since: sinceText = '0', limit: limitText } = request.query;
       const since = wholeNumber(sinceText);
-      if (since === null) {
-        return reply
-          .code(400)
-          .send(errorBody('invalid_request', 'since must be a whole number of 0 or more.'));
-      }
+      if (since === null) throw invalid('since must be a whole number of 0 or more.');
       if (limitText !== undefined) {
         const limit = wholeNumber(limitText);
         if (limit === null || limit < 1 || limit > MAX_LIMIT) {
-          return reply
-            .code(400)
-            .send(errorBody('invalid_request', `limit must be from 1 to ${MAX_LIMIT}.`));
+          throw invalid(`limit must be from 1 to ${MAX_LIMIT}.`);
         }
         const body: BallsResponse = { balls: await store.getBalls(since, limit) };
         return body;

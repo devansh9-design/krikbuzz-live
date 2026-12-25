@@ -1,6 +1,9 @@
-// npm run test:load -- <url> [clients] [seconds]
+// npm run test:load -- <url> [clients] [seconds] [--signups 50]
 // Watches the live feed with many clients and checks order, completeness and timing.
+// --signups creates that many accounts, all together, a quarter of the way through.
 
+import { randomBytes } from 'node:crypto';
+import { parseArgs } from 'node:util';
 import WebSocket from 'ws';
 
 /** Or half of them, if there are fewer than 20, so that some are always connected. */
@@ -13,7 +16,16 @@ const CATCH_UP_WITHIN_MS = 15_000;
 /** The same waits as the web app. */
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
 
-const [address, clientsText = '50', secondsText = '300'] = process.argv.slice(2);
+const SIGNUP_WITHIN_MS = 60_000;
+
+let options = { positionals: [], values: {} };
+try {
+  options = parseArgs({ allowPositionals: true, options: { signups: { type: 'string', default: '0' } } });
+} catch {
+  // Reported below.
+}
+const [address, clientsText = '50', secondsText = '300'] = options.positionals;
+const signupCount = Number(options.values.signups);
 const clientCount = Number(clientsText);
 const seconds = Number(secondsText);
 let base;
@@ -24,10 +36,11 @@ try {
 }
 if (
   !base || !['http:', 'https:'].includes(base.protocol) ||
-  !Number.isInteger(clientCount) || clientCount < 1 || !(seconds > 0)
+  !Number.isInteger(clientCount) || clientCount < 1 || !(seconds > 0) ||
+  !Number.isInteger(signupCount) || signupCount < 0
 ) {
-  console.error('Usage: npm run test:load -- <url> [clients] [seconds]');
-  console.error('Such as: npm run test:load -- http://localhost:3000 50 300');
+  console.error('Usage: npm run test:load -- <url> [clients] [seconds] [--signups 50]');
+  console.error('Such as: npm run test:load -- http://localhost:3000 50 300 --signups 50');
   process.exit(2);
 }
 
@@ -110,6 +123,28 @@ class Client {
   }
 }
 
+/** How long each sign-up took, and what the others got instead of 201. */
+const signups = { times: [], problems: [] };
+
+async function signUp(run, n) {
+  const started = Date.now();
+  try {
+    const response = await fetch(new URL('/api/auth/signup', base), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: `load-${run}-${n}@example.com`, password: randomBytes(12).toString('hex'), name: `Load ${n}`,
+      }),
+      signal: AbortSignal.timeout(SIGNUP_WITHIN_MS),
+    });
+    await response.arrayBuffer();
+    if (response.status === 201) signups.times.push(Date.now() - started);
+    else signups.problems.push(response.status);
+  } catch (error) {
+    signups.problems.push(error.cause?.code ?? error.name);
+  }
+}
+
 let timeIsUp = false;
 let finished = false;
 const clients = Array.from({ length: clientCount }, () => new Client());
@@ -139,11 +174,17 @@ const drops = chosen.map(async (client) => {
   await pause(durationMs * (0.05 + Math.random() * 0.7));
   await client.dropFor(Math.min(durationMs * 0.15, 1000 + Math.random() * 9000));
 });
+const creating = (async () => {
+  if (signupCount === 0) return;
+  await pause(durationMs / 4);
+  const run = randomBytes(5).toString('hex');
+  await Promise.all(Array.from({ length: signupCount }, (_, n) => signUp(run, n + 1)));
+})();
 await pause(durationMs);
 const endedAt = Date.now();
 timeIsUp = true;
 clearInterval(progress);
-await Promise.all(drops);
+await Promise.all([...drops, creating]);
 
 // Only balls that every client should have. A ball sent while the last client was still
 // connecting could already be on its way to the others, so the first second isn't judged.
@@ -188,13 +229,16 @@ const moments = [
 const longestGap = Math.max(...moments.slice(1).map((time, index) => time - moments[index]));
 
 const ms = (value) => (value === undefined ? 'none' : `${value} ms`);
+const signupTimes = signups.times.sort(bySize);
+const signupLine = signupCount === 0 ? '' : `
+Accounts created together       ${signupTimes.length} of ${signupCount}, median ${ms(at(signupTimes, 0.5))}, slowest ${ms(signupTimes.at(-1))}`;
 console.log(`
 Clients                         ${clientCount}, for ${seconds} s
 Balls checked                   ${judged.length}${judged.length ? ` (seq ${firstJudged} to ${lastJudged})` : ''}
 Clients dropped and reconnected ${totals.plannedDrops}
 Other lost connections          ${totals.otherDrops}
 Failed connection attempts      ${totals.failedAttempts}
-Balls received as catch-up      ${receipts.length - live.length} (not timed)
+Balls received as catch-up      ${receipts.length - live.length} (not timed)${signupLine}
 
 Missing                         ${missing}
 Repeated                        ${totals.repeated}
@@ -217,6 +261,7 @@ const failures = [
   totals.outOfOrder > 0 && `${totals.outOfOrder} out of order`,
   (spread.at(-1) ?? 0) > MAX_SPREAD_MS && 'more than 1 s between the first and last client',
   longestGap > MAX_GAP_MS && 'more than 3 s between balls',
+  signups.problems.length > 0 && `${signups.problems.length} sign-ups failed (${[...new Set(signups.problems)].join(', ')})`,
 ].filter(Boolean);
 console.log(failures.length ? `\nFAIL: ${failures.join('; ')}.` : '\nPASS');
 process.exit(failures.length ? 1 : 0);

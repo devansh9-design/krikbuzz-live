@@ -7,11 +7,14 @@
     "test": "vitest run",
     "build": "tsc --noEmit && tsc -p tsconfig.server.json && vite build",
     "start": "node --env-file-if-exists=.env dist/server/index.js",
-    "test:load": "node scripts/load-test.mjs"
+    "test:load": "node scripts/load-test.mjs",
+    "test:auth": "node --env-file-if-exists=.env scripts/test-auth.mjs"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
+    "@node-rs/argon2": "^2.2.2",
     "fastify": "^5.12.10",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

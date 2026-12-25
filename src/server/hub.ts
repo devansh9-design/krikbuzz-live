@@ -3,10 +3,10 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Ball } from '../shared/types.js';
-import { wholeNumber } from './app.js';
+import type { Ball, MatchId } from '../shared/types.js';
+import { isMatchId, wholeNumber } from './app.js';
+import type { MatchStores } from './store.js';
 import { backoff, sleep } from './wait.js';
-import type { MatchStore } from './store.js';
 
 export const CLOSE = { invalidSince: 4400, unknownMatch: 4404, stopping: 1001 } as const;
 
@@ -16,9 +16,9 @@ const MAX_QUEUE = 1000;
 const MAX_CLIENT_MESSAGE_BYTES = 1024;
 /** A live client with this many messages still unsent is slow, so its balls are queued. */
 const MAX_UNSENT = 100;
-/** Few reads at once, so clients catching up can't take every database connection or
- *  the event loop's attention from the next live ball. */
-const MAX_HISTORY_READS = 4;
+/** Few reads at once, for both matches together. That leaves a database connection for each
+ *  match's next ball, and stops clients catching up from delaying it. */
+const MAX_HISTORY_READS = 3;
 const PING_MS = 25_000;
 const CLOSE_WAIT_MS = 2_000;
 
@@ -28,6 +28,7 @@ interface QueuedBall {
 }
 
 interface Client {
+  matchId: MatchId;
   socket: WebSocket;
   /** The last seq sent, or null if the client starts at the next live ball. */
   sent: number | null;
@@ -48,21 +49,21 @@ export interface Hub {
   /** Handles the HTTP server's "upgrade" event. */
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   /**
-   * Sends a ball that is already committed. Balls must be published in order. Resolves to the
+   * Sends a ball that is already committed to that match's clients. Balls must be published in order. Resolves to the
    * number of live clients it was sent to, once the network has taken it for all of them.
    */
-  publish(ball: Ball): Promise<number>;
+  publish(matchId: MatchId, ball: Ball): Promise<number>;
   /** Closes every client with 1001. */
   close(): Promise<void>;
 }
 
 export interface HubOptions {
-  store: MatchStore;
+  stores: MatchStores;
   onError(error: unknown, message: string): void;
   pingMs?: number;
 }
 
-export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub {
+export function createHub({ stores, onError, pingMs = PING_MS }: HubOptions): Hub {
   const server = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES });
   const clients = new Set<Client>();
   const readHistory = limited(MAX_HISTORY_READS);
@@ -93,8 +94,9 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
     });
   }
 
-  function join(socket: WebSocket, since: number | null): void {
+  function join(socket: WebSocket, matchId: MatchId, since: number | null): void {
     const client: Client = {
+      matchId,
       socket,
       sent: since,
       live: since === null,
@@ -116,11 +118,11 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
     if (since !== null) void catchUp(client, true);
   }
 
-  function publish(ball: Ball): Promise<number> {
+  function publish(matchId: MatchId, ball: Ball): Promise<number> {
     const queued = { seq: ball.seq, text: JSON.stringify(ball) };
     const taken: Promise<void>[] = [];
     for (const client of clients) {
-      if (!isOpen(client)) continue;
+      if (client.matchId !== matchId || !isOpen(client)) continue;
       client.firstPublished ??= ball.seq;
       client.sent ??= ball.seq - 1;
       if (client.live) {
@@ -145,6 +147,7 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
 
   /** Runs until the client is live again. Only one runs for each client. */
   async function catchUp(client: Client, checkStart: boolean): Promise<void> {
+    const store = stores[client.matchId];
     let failures = 0;
     /** The queue starts beyond the next seq, so the database must say what is between. */
     let gap = false;
@@ -235,8 +238,8 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
       server.handleUpgrade(request, stream, head, (socket) => {
         // For example, a message over the size limit. ws closes the socket itself.
         socket.on('error', () => undefined);
-        const matchIds = url.searchParams.getAll('matchId');
-        if (matchIds.length !== 1 || !store.hasMatch(matchIds[0]!)) {
+        const [matchId, ...others] = url.searchParams.getAll('matchId');
+        if (!isMatchId(matchId) || others.length > 0) {
           return socket.close(CLOSE.unknownMatch, 'There is no such match.');
         }
         const sinces = url.searchParams.getAll('since');
@@ -244,7 +247,7 @@ export function createHub({ store, onError, pingMs = PING_MS }: HubOptions): Hub
         if (sinces.length > 0 && since === null) {
           return socket.close(CLOSE.invalidSince, 'since must be a whole number of 0 or more.');
         }
-        join(socket, since);
+        join(socket, matchId, since);
       });
     },
 

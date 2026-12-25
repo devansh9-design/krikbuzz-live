@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/server/app.js';
-import { startServer } from '../src/server/server.js';
-import { openStore, type MatchStore } from '../src/server/store.js';
+import { openAccounts } from '../src/server/accounts.js';
+import { openStores, type MatchStore } from '../src/server/store.js';
 import type { Ball, BallsResponse } from '../src/shared/types.js';
-import { bowlNext, newTestPool, until, Viewer, wipe } from './helpers.js';
+import { bowlNext, newTestPool, until, Viewer, wipe, startTestServer, TEST_AUTH } from './helpers.js';
 
 const pool = newTestPool();
 let app: FastifyInstance;
@@ -14,9 +14,11 @@ let logged: string[];
 beforeEach(async () => {
   await wipe(pool);
   logged = [];
-  store = await openStore(pool);
+  const stores = await openStores(pool);
+  store = stores.demo;
   app = buildApp({
-    store,
+    stores,
+    accounts: await openAccounts(pool, TEST_AUTH.jwtSecret),
     logStream: { write: (line) => logged.push(line) },
   });
 });
@@ -99,7 +101,7 @@ it('no longer has the temporary endpoint', async () => {
 });
 
 it('never sends or logs a seed, even when saving a match fails', async () => {
-  const server = await startServer({
+  const server = await startTestServer({
     pool, port: 0, intervalMs: 1, logStream: { write: (line) => logged.push(line) },
   });
   const viewer = new Viewer(server.port, 0);

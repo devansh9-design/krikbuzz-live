@@ -73,18 +73,20 @@ it('sets up an empty database once when several servers start together', async (
   expect(await count('SELECT count(*) FROM match_cycles')).toBe(1);
 });
 
-it('creates only the three tables and the list of migrations', async () => {
+it('creates only the tables built so far and the list of migrations', async () => {
   const { rows } = await pool.query(
     `SELECT tablename FROM pg_tables WHERE schemaname = $1 ORDER BY tablename`,
     [SCHEMA],
   );
-  expect(rows.map((row) => row.tablename)).toEqual(['balls', 'match_cycles', 'matches', 'schema_migrations']);
+  expect(rows.map((row) => row.tablename)).toEqual([
+    'balls', 'match_cycles', 'matches', 'schema_migrations', 'users',
+  ]);
 });
 
 it('upgrades a database from before migrations, keeping its balls', async () => {
   for (let n = 0; n < 5; n++) await bowlNext(store);
   const before = await store.getBalls(0, 10);
-  await pool.query('DROP TABLE schema_migrations');
+  await pool.query('DROP TABLE schema_migrations, users');
   const upgraded = await openStore(pool);
   expect(await upgraded.getBalls(0, 10)).toEqual(before);
   expect(await bowlNext(upgraded)).toMatchObject({ seq: 6 });
@@ -109,7 +111,7 @@ it('lets no other database user read a table, even when allowed to select', asyn
       GRANT SELECT ON ALL TABLES IN SCHEMA ${SCHEMA} TO ${SCHEMA}_api`);
     expect((await client.query('SELECT * FROM match_cycles')).rows).toHaveLength(1);
     await client.query(`SET LOCAL ROLE ${SCHEMA}_api`);
-    for (const table of ['matches', 'match_cycles', 'balls', 'schema_migrations']) {
+    for (const table of ['matches', 'match_cycles', 'balls', 'schema_migrations', 'users']) {
       expect((await client.query(`SELECT * FROM ${table}`)).rows).toEqual([]);
     }
   } finally {
@@ -185,7 +187,7 @@ it('restarted before every ball, still plays the uninterrupted match', async () 
 it('gives one continuous stream when four servers bowl at once', async () => {
   const pools = Array.from({ length: 4 }, newTestPool);
   try {
-    const servers = await Promise.all(pools.map(openStore));
+    const servers = await Promise.all(pools.map((other) => openStore(other)));
     const bowled: Ball[] = [];
     let stale = 0;
     await Promise.all(
@@ -195,7 +197,7 @@ it('gives one continuous stream when four servers bowl at once', async () => {
           if (seq >= 800) return;
           const ball = await server.bowl(seq);
           if (ball === 'stale') stale++;
-          else bowled.push(ball);
+          else if (ball !== 'idle') bowled.push(ball);
         }
       }),
     );

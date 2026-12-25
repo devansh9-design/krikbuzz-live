@@ -207,7 +207,7 @@ Paths, methods and request fields are [O]. Access rules are [Y], except admin-on
 
 **Authentication:** `Authorization: Bearer <token>`. The token is signed with `JWT_SECRET`, holds only the user id and expiry, and lasts 7 days. The server reads the role from the database on every admin request. Signup always creates a `fan`. The only admin is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-**Login limit [E]:** 10 failed attempts for one email **from one IP address** in 15 minutes, then 429. Counting both together means nobody can lock another person, or the admin, out from elsewhere, and many fans or tests behind one address don't block each other. Fastify's `trustProxy` is set to trust only Render's proxies, so per-IP limits see the visitor's address and a forged header can't change it.
+**Login limit [E]:** 10 failed attempts for one email **from one IP address** in 15 minutes, then 429. Counting both together means nobody can lock another person, or the admin, out from elsewhere, and many fans or tests behind one address don't block each other. On Render, the visitor's address is read only from `CF-Connecting-IP`: Render's proxy sets it, and refuses a request that brings its own with 403. `X-Forwarded-For` is never used, because a value sent by the visitor stays in it, so Fastify's `trustProxy` stays off. Anywhere else, the connection's own address is used. The addresses of one IPv6 /64 count as one, because a single visitor usually has a whole /64.
 
 **`simulate`** plays one simulated match in the `sandbox` match centre. The body is optional: `{ "seed": 123, "scenario": "standard" }`. Scenarios are `standard`, `extras`, `all_out` and `tie`. It returns `"status": "started"`, or `"already_running"` with no change if a match is in progress, as is always the case on `demo`.
 
@@ -250,7 +250,7 @@ Defined once in a shared TypeScript file used by server, client and tests. JSON 
 | `LeaderboardEntry` | `rank`, `userId`, `name`, `points`, `correctPredictions` (exact predictions only) [Y] |
 | `ChatMessage` | `id`, `matchId`, `userId`, `userName`, `text`, `createdAt` |
 
-- **Match status:** `live`; for `sandbox` also `idle` before its first match and `completed` after one.
+- **Match status:** `live`; for `sandbox` also `idle` before its first match and `completed` after one. While `idle`, `team1`, `team2`, `venue`, `battingTeam`, `target` and `lastResult` are null, and the score fields are as before a first ball. Once `completed`, they show the finished match, and `lastResult` is its result.
 - **`currentOver`** is the last over that has started, and 0 before an innings' first ball. The next over is `currentOver + 1`.
 - **`matchStartSeq`** is the `seq` of the current match's first ball, or the next `seq` if it hasn't been bowled.
 - **`target`** is null in the first innings. **`runRate`** has two decimals, and is 0 before a legal ball.

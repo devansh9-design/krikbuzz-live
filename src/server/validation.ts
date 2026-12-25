@@ -1,0 +1,94 @@
+// Checks request bodies against the limits in SPEC 3.3. Unknown fields, such as "role" at
+// signup, are ignored. No message repeats what was sent.
+
+import { SCENARIOS, type Scenario } from '../shared/types.js';
+import { invalid } from './errors.js';
+
+const MAX_EMAIL = 254;
+const MIN_PASSWORD = 6;
+const MAX_PASSWORD = 128;
+const MAX_NAME = 50;
+const CONTROL_CHARACTERS = /\p{Cc}/u;
+
+/** Counts an emoji or a rare letter as one character, unlike `length`. */
+const lengthOf = (text: string) => [...text].length;
+
+export const normalEmail = (email: string) => email.trim().toLowerCase();
+
+export function emailProblem(email: string): string | null {
+  if (lengthOf(email) > MAX_EMAIL) return `Email can have at most ${MAX_EMAIL} characters.`;
+  if (CONTROL_CHARACTERS.test(email) || !/^[^\s@]+@[^\s@]+$/.test(email)) {
+    return 'Enter an email address, such as name@example.com.';
+  }
+  return null;
+}
+
+export function passwordProblem(password: string): string | null {
+  const length = lengthOf(password);
+  return length < MIN_PASSWORD || length > MAX_PASSWORD
+    ? `Password must have ${MIN_PASSWORD} to ${MAX_PASSWORD} characters.`
+    : null;
+}
+
+type Fields = Record<string, unknown>;
+
+function fieldsOf(body: unknown): Fields {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw invalid('Send a JSON object.');
+  }
+  return body as Fields;
+}
+
+function textOf(fields: Fields, field: string): string {
+  const value = fields[field];
+  if (typeof value !== 'string') throw invalid(`${field} is required, as text.`);
+  return value;
+}
+
+function emailOf(fields: Fields): string {
+  const email = normalEmail(textOf(fields, 'email'));
+  const problem = emailProblem(email);
+  if (problem) throw invalid(problem);
+  return email;
+}
+
+export function signupRequest(body: unknown) {
+  const fields = fieldsOf(body);
+  const email = emailOf(fields);
+  const password = textOf(fields, 'password');
+  const problem = passwordProblem(password);
+  if (problem) throw invalid(problem);
+  const name = textOf(fields, 'name').trim();
+  if (name === '' || lengthOf(name) > MAX_NAME || CONTROL_CHARACTERS.test(name)) {
+    throw invalid(`Name must have 1 to ${MAX_NAME} characters.`);
+  }
+  return { email, password, name };
+}
+
+/** A password that is too short is simply wrong, so it gets 401 like any other wrong one. */
+export function loginRequest(body: unknown) {
+  const fields = fieldsOf(body);
+  const email = emailOf(fields);
+  const password = textOf(fields, 'password');
+  if (password === '' || lengthOf(password) > MAX_PASSWORD) {
+    throw invalid(`Password must have 1 to ${MAX_PASSWORD} characters.`);
+  }
+  return { email, password };
+}
+
+export interface SimulateRequest {
+  /** Undefined: the server picks a random one. */
+  seed: string | undefined;
+  scenario: Scenario;
+}
+
+export function simulateRequest(body: unknown): SimulateRequest {
+  const { seed, scenario = 'standard' } = body === undefined ? {} : fieldsOf(body);
+  if (seed !== undefined && !(Number.isSafeInteger(seed) && (seed as number) >= 0)) {
+    throw invalid(`seed must be a whole number from 0 to ${Number.MAX_SAFE_INTEGER}.`);
+  }
+  if (!SCENARIOS.includes(scenario as Scenario)) {
+    throw invalid(`scenario must be one of: ${SCENARIOS.join(', ')}.`);
+  }
+  return { seed: seed === undefined ? undefined : String(seed), scenario: scenario as Scenario };
+}

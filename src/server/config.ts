@@ -1,4 +1,5 @@
 import { X509Certificate } from 'node:crypto';
+import { emailProblem, normalEmail, passwordProblem } from './validation.js';
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
@@ -66,6 +67,35 @@ export function ballInterval(env: NodeJS.ProcessEnv = process.env): number {
     throw new ConfigError(`BALL_INTERVAL_MS must be from 1 to ${MAX_BALL_INTERVAL_MS}.`);
   }
   return interval;
+}
+
+export interface AuthSettings {
+  jwtSecret: string;
+  adminEmail: string;
+  adminPassword: string;
+}
+
+const MIN_SECRET_LENGTH = 32;
+
+/** Its errors name the variable, never its value. */
+export function authSettings(env: NodeJS.ProcessEnv = process.env): AuthSettings {
+  const read = (variable: string): string => {
+    const value = env[variable];
+    if (!value) throw new ConfigError(`${variable} is not set. See "Setup" in README.md.`);
+    return value;
+  };
+  const jwtSecret = read('JWT_SECRET');
+  if (jwtSecret.length < MIN_SECRET_LENGTH) {
+    throw new ConfigError(`JWT_SECRET must have at least ${MIN_SECRET_LENGTH} characters.`);
+  }
+  const adminEmail = normalEmail(read('ADMIN_EMAIL'));
+  const adminPassword = read('ADMIN_PASSWORD');
+  // The login form's limits apply here too, or the admin could never log in.
+  const problem =
+    (emailProblem(adminEmail) && `ADMIN_EMAIL is not valid: ${emailProblem(adminEmail)}`) ??
+    (passwordProblem(adminPassword) && `ADMIN_PASSWORD is not valid: ${passwordProblem(adminPassword)}`);
+  if (problem) throw new ConfigError(problem);
+  return { jwtSecret, adminEmail, adminPassword };
 }
 
 /** Tests delete everything in this database, so it must be clearly marked and separate. */

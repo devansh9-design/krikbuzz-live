@@ -38,12 +38,15 @@ export interface Ball {
   emittedAt: string;
 }
 
+export type MatchId = 'demo' | 'sandbox';
+
+/** Before its first match, sandbox has no teams or venue, so those are null. */
 export interface Match {
-  id: string;
-  team1: string;
-  team2: string;
+  id: MatchId;
+  team1: string | null;
+  team2: string | null;
   status: 'live' | 'idle' | 'completed';
-  venue: string;
+  venue: string | null;
   currentInnings: 1 | 2;
   /** The last over that has started; 0 before the first ball. */
   currentOver: number;
@@ -53,13 +56,33 @@ export interface Match {
   /** Two decimals; 0 before a legal ball. */
   runRate: number;
   target: number | null;
-  battingTeam: string;
+  battingTeam: string | null;
   mode: 'simulation';
   lastSeq: number;
   matchStartSeq: number;
   lastResult: string | null;
   /** Cricket text built from legalBalls: 75 is "12.3". */
   overs: string;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: 'fan' | 'admin';
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+export const SCENARIOS = ['standard', 'extras', 'all_out', 'tie'] as const;
+export type Scenario = (typeof SCENARIOS)[number];
+
+export interface SimulateResponse {
+  status: 'started' | 'already_running';
+  matchId: MatchId;
 }
 
 export interface MatchesResponse {

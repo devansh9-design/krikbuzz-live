@@ -264,3 +264,78 @@ Remove the ineffective 250 ms delay. Investigate the WebSocket close-code issue 
 Removed the wait, which had failed on the live link (0 of 120 close codes arrived). The evidence now points at Render's own proxy: Cloudflare delivered another service's close code, and something keeps answering pings after the server has closed. No fix is known.
 
 Added `LOG_BALL_TIMING=1`, which logs the time spent on each step of a ball. All 155 tests pass. In a local run of 55 s with 50 clients, the steps explained the whole delivery delay to within 3 ms, and almost all of it was the commit (median 27 ms). The live link hasn't been measured with it yet.
+
+## 25 Dec 2026, feature 4: accounts and the admin-only match
+
+**Prompt**
+
+````text
+Read SPEC.md sections 3.3, 3.4, 3.12, 3.13, 4 ("users") and 5, then the existing code. SPEC.md is the source of truth.
+
+Build only this: I sign up or log in → my name and role appear on the page, and the server lets only an admin start a simulated match.
+
+ACCOUNTS
+1. Migration for the users table, exactly as in SPEC section 4. Trim emails and store them in lower case.
+2. POST /api/auth/signup → 201 { token, user }. Always creates a "fan", and ignores any role sent. A duplicate email gives 409, including when two requests arrive together.
+3. POST /api/auth/login → 200 { token, user }. A wrong password and an unknown email give the same 401 invalid_credentials and take similar time.
+4. Passwords: Argon2id through a free, maintained library that installs on Render without extra setup. Use at least 19 MiB of memory and 2 passes. Hash one at a time, without blocking balls.
+5. Tokens: signed with JWT_SECRET, holding only the user id and expiry, valid for 7 days. Accept only the algorithm we sign with.
+6. One reusable login check and one admin check. Read the role from the database on every admin request, never from the token.
+7. Login limit: 10 failed attempts for one email from one IP address in 15 minutes, then 429 with Retry-After, even if the next password is right. Count an attempt before checking the password and remove it on success, so requests sent together can't get past the limit. Keep it in memory and clear old entries.
+8. Never log or return passwords, hashes, tokens or secrets.
+
+ADMIN
+9. At startup, create the admin from ADMIN_EMAIL and ADMIN_PASSWORD. This must be safe if two servers start together. If ADMIN_PASSWORD changed, update the hash. If that email already belongs to a fan, change nothing and log a clear error.
+10. Refuse to start if JWT_SECRET, ADMIN_EMAIL or ADMIN_PASSWORD is missing, or JWT_SECRET is under 32 characters. Name the variable, never its value.
+
+SIMULATE
+11. POST /api/matches/:id/simulate, admin only, → 202 { status, matchId }. The body is optional: { seed, scenario }. Check login, then role, then the match, then the body.
+12. It plays one match in "sandbox", using the same pipeline, timer and WebSocket code as "demo".
+    - "started" if idle or completed. "already_running" with no change if a match is in progress, as always on demo. Two requests together start only one match.
+    - When it ends, sandbox becomes "completed" and no new match follows. seq continues in the next one.
+    - A restart resumes a running sandbox match. Sandbox must never delay demo.
+13. Scenarios: "standard"; "extras" includes every type of extra; "all_out" has at least one side bowled out; "tie" always ends level. Each works for any seed, follows the T20 rules, and stays a pure function of seed, position and state.
+14. GET /api/matches lists demo first, then sandbox. Values that don't apply are null.
+
+WEB APP
+15. One small sign-up / log-in form with loading and error messages, keyboard use and labels. Once logged in, show the name, role and "Log out". Watching the match never needs a login.
+16. Keep the token in localStorage under "krikbuzz_token", with the user's name and role beside it for display only. Clear both on logout, expiry or a 401.
+
+DO NOT BUILD
+Password reset, email verification, profile pages, social login, an admin screen, a sandbox screen, predictions, chat or AI. If something seems missing, tell me instead of adding it.
+
+TESTS (real Postgres)
+- Every status, error code and field in SPEC 3.3 for these endpoints, and all validation limits.
+- "role": "admin" at signup still creates a fan.
+- Missing, changed, expired and wrongly signed tokens give 401.
+- simulate gives 401 without a login, 403 for a fan and 202 for an admin. An admin changed to fan in the database gets 403 with the same token.
+- The 11th failed login gives 429, including when all are sent together. Other emails, and the same email from another IP, still work.
+- Each scenario does what its name says for 200 seeds.
+- Sandbox stops after one match, resumes after a restart, and doesn't change demo's timing or seq.
+- No secret, hash or seed appears in any response or log.
+
+LIVE CHECK SCRIPT
+Add npm run test:auth -- <url>. It creates a fan and checks signup, login, duplicate email and the 401, 403 and 202 cases. It reads the admin login from environment variables and never prints it.
+Add a --signups 50 option to the load test, which creates 50 accounts during the run.
+
+VISITOR IP ADDRESS
+Reports disagree about how Render builds X-Forwarded-For, and some say a forged value is passed through. Don't guess and don't set trustProxy to true. Check Render's current documentation, choose the safest setting, then prove it live:
+- Send 11 failed logins for one made-up email, each with a different forged X-Forwarded-For. The 11th must give 429.
+- Ask me to try that same email from my phone on mobile data. It must give 401, not 429.
+
+FINISH
+- Run npm install, npm test, npm run build and npm start, then both scripts locally. Fix what fails.
+- Update .env.example and README. Never write the admin login in either.
+- If AI_LOG.md exists, add this prompt and a short summary of your response.
+- Don't commit or push. Stop so I can review it and deploy.
+- After I say it is live, run test:auth, the forged-address test, and the 50-client test with 50 sign-ups on the live link. Mark M1 "Done" only if all pass.
+- Tell me what you built, the actual test output, anything that doesn't work, and how to check it myself.
+````
+
+**Response so far (summary)**
+
+Built sign-up, login, the admin account, the login limit, `POST /api/matches/:id/simulate` with four scenarios, the `sandbox` match, and the form on the page. All 255 tests pass against a real PostgreSQL, 100 of them new. Both live-check scripts pass locally, including 50 clients with 50 sign-ups at once.
+
+Render's reference documentation doesn't explain `X-Forwarded-For`. One of its guides says a visitor's own value stays in it, and that `CF-Connecting-IP` can't be forged; the live link refused a forged one with 403. The server uses only that header on Render, so SPEC section 3.3 was changed to match.
+
+Stopped before deployment. Nothing has been tested on the live link yet, so M1 isn't marked done.

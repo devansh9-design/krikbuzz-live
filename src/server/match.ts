@@ -2,7 +2,7 @@
 
 import { BALLS_PER_OVER, MAX_WICKETS } from '../shared/rules.js';
 import { closeInnings, isInningsOver } from '../shared/scoreboard.js';
-import type { Ball } from '../shared/types.js';
+import type { Ball, Scenario } from '../shared/types.js';
 import { pickOne, randomFor } from './random.js';
 import {
   applyOutcome,
@@ -20,6 +20,7 @@ export interface Cycle {
   cycleNo: number;
   /** Secret: never log it or return it. */
   seed: string;
+  scenario: Scenario;
   team1: string;
   team2: string;
   venue: string;
@@ -40,13 +41,19 @@ export interface MatchDelivery {
   result: string | null;
 }
 
-export function newCycle(seed: string, cycleNo: number, firstSeq: number): Cycle {
+export function newCycle(
+  seed: string,
+  cycleNo: number,
+  firstSeq: number,
+  scenario: Scenario = 'standard',
+): Cycle {
   const random = randomFor(seed, 'setup');
   const team1 = pickOne(random, SQUADS).team;
   const team2 = pickOne(random, SQUADS.filter((squad) => squad.team !== team1)).team;
   return {
     cycleNo,
     seed,
+    scenario,
     team1,
     team2,
     venue: pickOne(random, VENUES),
@@ -73,7 +80,8 @@ export function startMatch(cycle: Cycle): MatchState {
 }
 
 export function nextDelivery({ cycle, innings }: MatchState, seq: number): MatchDelivery {
-  const { ball, state } = simulateDelivery(cycle.seed, seq - cycle.firstSeq + 1, seq, innings);
+  const position = seq - cycle.firstSeq + 1;
+  const { ball, state } = simulateDelivery(cycle.seed, position, seq, innings, cycle.scenario);
   return { ball, ...afterBall(cycle, state) };
 }
 

@@ -1,6 +1,6 @@
 import { rootCertificates } from 'node:tls';
 import { expect, it } from 'vitest';
-import { ballInterval, databaseSettings, testDatabaseUrl } from '../src/server/config.js';
+import { authSettings, ballInterval, databaseSettings, testDatabaseUrl } from '../src/server/config.js';
 
 const main = 'postgresql://user:hunter2@localhost:5432/krikbuzz_dev';
 const test = 'postgresql://user:hunter2@localhost:5432/krikbuzz_test';
@@ -65,3 +65,26 @@ it.each([remote, 'postgresql://user:hunter2@localhost.example.com/db'])(
     );
   },
 );
+
+const auth = { JWT_SECRET: 'hunter2-'.repeat(4), ADMIN_EMAIL: ' Hunter2@Example.com ', ADMIN_PASSWORD: 'hunter2' };
+
+it('reads the login settings, with the email trimmed and in lower case', () => {
+  expect(authSettings(auth)).toEqual({
+    jwtSecret: auth.JWT_SECRET, adminEmail: 'hunter2@example.com', adminPassword: 'hunter2',
+  });
+});
+
+it.each([
+  ['JWT_SECRET', undefined], ['JWT_SECRET', ''], ['JWT_SECRET', 'hunter2'.padEnd(31, 'x')],
+  ['ADMIN_EMAIL', undefined], ['ADMIN_EMAIL', 'hunter2'],
+  ['ADMIN_PASSWORD', undefined], ['ADMIN_PASSWORD', 'hunt2'], ['ADMIN_PASSWORD', 'hunter2'.repeat(19)],
+])('refuses %s=%s, naming it without repeating it', (variable, value) => {
+  let message = '';
+  try {
+    authSettings({ ...auth, [variable]: value });
+  } catch (error) {
+    message = (error as Error).message;
+  }
+  expect(message).toContain(variable);
+  expect(message.toLowerCase()).not.toContain('hunt');
+});

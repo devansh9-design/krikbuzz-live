@@ -1,13 +1,18 @@
 import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
+import type { MatchId } from '../shared/types.js';
+import { openAccounts } from './accounts.js';
 import { buildApp, type AppOptions } from './app.js';
+import type { AuthSettings } from './config.js';
 import { createHub } from './hub.js';
-import { openStore } from './store.js';
-import { startTimer, type TimerOptions } from './timer.js';
+import { openStores } from './store.js';
+import { startTimer, type Timer, type TimerOptions } from './timer.js';
 
 export interface ServerOptions
-  extends Pick<AppOptions, 'webRoot' | 'logStream'>, Pick<TimerOptions, 'onTiming'> {
+  extends Pick<AppOptions, 'webRoot' | 'logStream' | 'onRender'>,
+    Pick<TimerOptions, 'onTiming' | 'idleCheckMs'> {
   pool: pg.Pool;
+  auth: AuthSettings;
   port: number;
   /** Default: this computer only. */
   host?: string;
@@ -20,20 +25,35 @@ export interface RunningServer {
 }
 
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
-  const { pool, port, host = 'localhost', intervalMs, onTiming, ...appOptions } = options;
-  const store = await openStore(pool);
-  const app = buildApp({ store, ...appOptions });
+  const { pool, auth, port, host = 'localhost', intervalMs, idleCheckMs, onTiming, ...appOptions } = options;
+  const stores = await openStores(pool);
+  const accounts = await openAccounts(pool, auth.jwtSecret);
+  const timers: Partial<Record<MatchId, Timer>> = {};
+  const app = buildApp({ stores, accounts, onStarted: (id) => timers[id]?.wake(), ...appOptions });
+  if (!(await accounts.ensureAdmin(auth.adminEmail, auth.adminPassword))) {
+    app.log.error('ADMIN_EMAIL belongs to a fan account, so there is no admin with that email. Nothing was changed.');
+  }
   const onError = (error: unknown, message: string) => app.log.error({ err: error }, message);
-  const hub = createHub({ store, onError });
+  const hub = createHub({ stores, onError });
   app.server.on('upgrade', hub.upgrade);
   await app.listen({ port, host });
   // Only once the port is free, so a second copy started by mistake doesn't bowl.
-  const timer = startTimer({ store, intervalMs, publish: hub.publish, onError, onTiming });
+  // One timer each, so nothing that happens to sandbox can hold up demo.
+  for (const id of ['demo', 'sandbox'] as const) {
+    timers[id] = startTimer({
+      store: stores[id],
+      intervalMs,
+      idleCheckMs,
+      publish: (ball) => hub.publish(id, ball),
+      onError,
+      onTiming: id === 'demo' ? onTiming : undefined,
+    });
+  }
 
   return {
     port: (app.server.address() as AddressInfo).port,
     async stop() {
-      await timer.stop();
+      await Promise.all([timers.demo?.stop(), timers.sandbox?.stop()]);
       await hub.close();
       await app.close();
     },

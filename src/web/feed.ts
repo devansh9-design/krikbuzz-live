@@ -68,7 +68,7 @@ export function startFeed(options: FeedOptions): Feed {
   }
 
   /** The team in the current innings, which may not have had a ball yet. */
-  function battingTeam(details: Match): string {
+  function battingTeam(details: Match): string | null {
     const inThisMatch = latest !== null && latest.seq >= details.matchStartSeq;
     if (!inThisMatch) return details.battingTeam;
     if (latest!.innings === board.innings) return latest!.battingTeam;

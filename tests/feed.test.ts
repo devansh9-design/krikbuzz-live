@@ -4,11 +4,10 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeEach, expect, it } from 'vitest';
 import { WebSocketServer, type WebSocket as ServerSocket } from 'ws';
-import { startServer } from '../src/server/server.js';
 import { openStore, type MatchStore } from '../src/server/store.js';
 import type { Ball, Match, MatchesResponse } from '../src/shared/types.js';
 import { startFeed, type Feed, type FeedState } from '../src/web/feed.js';
-import { bowlNext, newTestPool, pause, startHub, until, wipe } from './helpers.js';
+import { bowlNext, newTestPool, pause, startHub, until, wipe, startTestServer } from './helpers.js';
 
 const pool = newTestPool();
 let store: MatchStore;
@@ -65,7 +64,7 @@ it('shows exactly what GET /api/matches says after every ball of three matches',
     const stateCount = feed.states.length;
     const before = feed.match()!;
     const ball = await bowlNext(store);
-    server.hub.publish(ball);
+    server.hub.publish('demo', ball);
     await feed.at(ball.seq);
     expect(feed.match()).toEqual(await getMatch(server.port));
     expect(feed.now()!.view!.latest).toEqual(ball);
@@ -88,7 +87,7 @@ it('shows exactly what GET /api/matches says after every ball of three matches',
 
 it('opens in the middle of a match with its score, and goes live without a gap', async () => {
   for (let n = 0; n < 200; n++) await bowlNext(store);
-  const server = await startServer({ pool, port: 0, intervalMs: 5 });
+  const server = await startTestServer({ pool, port: 0, intervalMs: 5 });
   cleanups.push(server.stop);
   const several = Array.from({ length: 5 }, () => open(server.port));
   await Promise.all(several.map((feed) => feed.live()));
@@ -103,7 +102,7 @@ it('opens in the middle of a match with its score, and goes live without a gap',
 }, 30_000);
 
 it('keeps the score while the server is down, then catches up across a match change', async () => {
-  let server = await startServer({ pool, port: 0, intervalMs: 5 });
+  let server = await startTestServer({ pool, port: 0, intervalMs: 5 });
   const { port } = server;
   cleanups.push(() => server.stop());
   const feed = open(port);
@@ -119,12 +118,12 @@ it('keeps the score while the server is down, then catches up across a match cha
     let ended = false;
     for (let n = 0; n < 40 || !ended; n++) ended = (await bowlNext(store)).result !== null || ended;
     expect(feed.match()).toMatchObject({ score, lastSeq });
-    server = await startServer({ pool, port, intervalMs: 5 });
+    server = await startTestServer({ pool, port, intervalMs: 5 });
     await until(() => feed.now()!.connection === 'live', 'the connection to return');
   }
   await server.stop();
   // Its first ball isn't due for 3 s, so the client can be compared with a still score.
-  server = await startServer({ pool, port, intervalMs: 3000 });
+  server = await startTestServer({ pool, port, intervalMs: 3000 });
   const { seq } = await store.getLast();
   await feed.at(seq);
   expect(feed.match()).toEqual(await store.getMatch());

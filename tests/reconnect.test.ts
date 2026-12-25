@@ -1,16 +1,15 @@
 // Separate from servers.test.ts only because it is slow, so that the two run side by side.
 
 import { afterAll, beforeEach, expect, it } from 'vitest';
-import { startServer } from '../src/server/server.js';
 import { openStore } from '../src/server/store.js';
-import { newTestPool, pause, until, Viewer, wipe } from './helpers.js';
+import { newTestPool, pause, until, Viewer, wipe, startTestServer } from './helpers.js';
 
 const pool = newTestPool();
 beforeEach(() => wipe(pool));
 afterAll(() => pool.end());
 
 it('recovers clients dropped at random and at every innings and match change', async () => {
-  const server = await startServer({ pool, port: 0, intervalMs: 4 });
+  const server = await startTestServer({ pool, port: 0, intervalMs: 4 });
   const view = () => new Viewer(server.port, 0);
   const steady = view();
   const random = Array.from({ length: 8 }, () => view());

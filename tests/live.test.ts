@@ -28,7 +28,7 @@ let releasing: Promise<unknown> = Promise.resolve();
 const release = () => {
   const ball = releasing.then(async () => {
     const saved = await bowlNext(store);
-    server.hub.publish(saved);
+    server.hub.publish('demo', saved);
     return saved;
   });
   releasing = ball;
@@ -128,7 +128,7 @@ describe('history to live', () => {
           armed = false;
           // Saved after the history was read, so only the queue or the live path can carry it.
           const late = await bowlNext(store);
-          const publish = () => server.hub.publish(late);
+          const publish = () => server.hub.publish('demo', late);
           if (instant === 'immediate') setImmediate(publish);
           else if (instant === 'timeout') setTimeout(publish, 0);
           else {
@@ -180,9 +180,9 @@ describe('history to live', () => {
     await pool.query('UPDATE matches SET last_seq = 100');
     await pool.query('UPDATE match_cycles SET first_seq = 100');
     await pool.query('DELETE FROM balls');
-    server.hub.publish({ ...first, seq: 101 });
-    server.hub.publish({ ...first, seq: 101 });
-    server.hub.publish({ ...first, seq: 102 });
+    server.hub.publish('demo', { ...first, seq: 101 });
+    server.hub.publish('demo', { ...first, seq: 101 });
+    server.hub.publish('demo', { ...first, seq: 102 });
     await viewer.reached(102);
     expect(viewer.balls.map((ball) => ball.seq)).toEqual([1, 101, 102]);
   });

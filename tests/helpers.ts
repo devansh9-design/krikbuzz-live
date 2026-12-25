@@ -4,7 +4,9 @@ import type { AddressInfo } from 'node:net';
 import { buildApp } from '../src/server/app.js';
 import { testDatabaseUrl } from '../src/server/config.js';
 import { createPool } from '../src/server/db.js';
+import type { Accounts } from '../src/server/accounts.js';
 import { createHub, type HubOptions } from '../src/server/hub.js';
+import { startServer, type ServerOptions } from '../src/server/server.js';
 import type { MatchStore } from '../src/server/store.js';
 import type { Ball, BallsResponse } from '../src/shared/types.js';
 
@@ -27,14 +29,14 @@ export async function wipe(pool: pg.Pool): Promise<void> {
   await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
   await pool.query(
     `DROP TABLE IF EXISTS ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
-       ${SCHEMA}.schema_migrations`,
+       ${SCHEMA}.schema_migrations, ${SCHEMA}.users`,
   );
 }
 
 /** Bowls after whatever is stored. */
 export async function bowlNext(store: MatchStore): Promise<Ball> {
   const ball = await store.bowl((await store.getLast()).seq);
-  if (ball === 'stale') throw new Error('Another server bowled');
+  if (typeof ball === 'string') throw new Error(`No ball: ${ball}`);
   return ball;
 }
 
@@ -51,11 +53,22 @@ export async function until(condition: () => boolean, what: string, ms = 20_000)
 export const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
 
+export const TEST_AUTH = {
+  jwtSecret: 'only-for-tests-0123456789-abcdefghij',
+  adminEmail: 'boss@example.com',
+  adminPassword: 'admin-password-for-tests',
+};
+
+export const startTestServer = (options: Omit<ServerOptions, 'auth'> & Partial<ServerOptions>) =>
+  startServer({ auth: TEST_AUTH, ...options });
+
 /** The API and hub without a timer, so a test decides when each ball is published. */
 export async function startHub(store: MatchStore, options: Partial<HubOptions> = {}) {
-  const app = buildApp({ store });
+  const stores = { demo: store, sandbox: store };
+  // These tests don't log in.
+  const app = buildApp({ stores, accounts: {} as Accounts });
   const errors: unknown[] = [];
-  const hub = createHub({ store, onError: (error) => errors.push(error), ...options });
+  const hub = createHub({ stores, onError: (error) => errors.push(error), ...options });
   app.server.on('upgrade', hub.upgrade);
   await app.listen({ port: 0, host: 'localhost' });
   const { port } = app.server.address() as AddressInfo;
@@ -70,8 +83,8 @@ export async function startHub(store: MatchStore, options: Partial<HubOptions> =
   };
 }
 
-export const ballsOverRest = async (port: number, since: number | string = 0) => {
-  const response = await fetch(`http://localhost:${port}/api/matches/demo/balls?since=${since}`);
+export const ballsOverRest = async (port: number, since: number | string = 0, id = 'demo') => {
+  const response = await fetch(`http://localhost:${port}/api/matches/${id}/balls?since=${since}`);
   return ((await response.json()) as BallsResponse).balls;
 };
 
@@ -87,12 +100,13 @@ export class Viewer {
     /** Undefined leaves `since` out. */
     since?: number | string,
     private readonly options: WebSocket.ClientOptions = {},
+    private readonly matchId = 'demo',
   ) {
     this.connect(since === undefined ? '' : `&since=${since}`);
   }
 
   private connect(query: string): void {
-    const socket = new WebSocket(`ws://localhost:${this.port}/ws?matchId=demo${query}`, this.options);
+    const socket = new WebSocket(`ws://localhost:${this.port}/ws?matchId=${this.matchId}${query}`, this.options);
     this.socket = socket;
     this.closeCode = null;
     socket.on('message', (data) => {

@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { scoreFields } from '../shared/scoreboard.js';
-import type { Ball, Match } from '../shared/types.js';
+import type { Ball, Match, MatchId, SimulateResponse } from '../shared/types.js';
 import { inTransaction, migrate } from './db.js';
 import {
   battingTeam,
@@ -16,23 +16,27 @@ import {
 } from './match.js';
 import { describe, type SimulatedBall } from './simulator.js';
 import type { Mark } from './timing.js';
-
-const MATCH_ID = 'demo';
+import type { SimulateRequest } from './validation.js';
 
 type Queryable = pg.Pool | pg.PoolClient;
 
+/** One match centre. Both use the same code; only demo starts a new match by itself. */
 export interface MatchStore {
   getMatch(): Promise<Match>;
-  hasMatch(id: string): boolean;
   /** Stored balls after `since`, in order. */
   getBalls(since: number, limit: number): Promise<Ball[]>;
   getLast(): Promise<LastBall>;
   /**
    * Saves and returns the next delivery. If the last ball isn't `expectedSeq`, another server
-   * has bowled since: nothing is saved, and the answer is "stale".
+   * has bowled since: nothing is saved, and the answer is "stale". It is "idle" if no match
+   * is in progress.
    */
-  bowl(expectedSeq: number, mark?: Mark): Promise<Ball | 'stale'>;
+  bowl(expectedSeq: number, mark?: Mark): Promise<Ball | 'stale' | 'idle'>;
+  /** Starts a match, unless one is in progress. */
+  start(request: SimulateRequest): Promise<SimulateResponse['status']>;
 }
+
+export type MatchStores = Record<MatchId, MatchStore>;
 
 export interface LastBall {
   /** The highest seq given out; 0 before the first ball. */
@@ -41,19 +45,20 @@ export interface LastBall {
   emittedAt: Date | null;
 }
 
-/** Applies any migrations, and creates the first match if they don't exist yet. */
-export async function openStore(pool: pg.Pool): Promise<MatchStore> {
+export async function openStores(pool: pg.Pool): Promise<MatchStores> {
+  return { demo: await openStore(pool, 'demo'), sandbox: await openStore(pool, 'sandbox') };
+}
+
+/** Applies any migrations, and creates the match centre and demo's first match if needed. */
+export async function openStore(pool: pg.Pool, id: MatchId = 'demo'): Promise<MatchStore> {
   await migrate(pool);
   await inTransaction(pool, async (client) => {
     await client.query(
-      `INSERT INTO matches (id, status) VALUES ($1, 'live') ON CONFLICT (id) DO NOTHING`,
-      [MATCH_ID],
+      `INSERT INTO matches (id, status) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
+      [id, id === 'demo' ? 'live' : 'idle'],
     );
-    const { cycleNo, lastSeq } = await lockMatch(client);
-    if (cycleNo === 0) {
-      const state = await createCycle(client, 1, lastSeq + 1, new Date());
-      await saveScore(client, state, lastSeq);
-    }
+    const row = await lockMatch(client, id);
+    if (id === 'demo' && row.cycleNo === 0) await startCycle(client, id, row, new Date());
   });
 
   // The state after the last ball this server saved. It is used only if the locked row shows
@@ -62,27 +67,31 @@ export async function openStore(pool: pg.Pool): Promise<MatchStore> {
 
   const bowlOnce = (expectedSeq: number, mark?: Mark) =>
     inTransaction(pool, async (client) => {
-      const row = await lockMatch(client);
+      const row = await lockMatch(client, id);
       mark?.('lock');
-      if (row.lastSeq !== expectedSeq) return null;
+      if (row.lastSeq !== expectedSeq) return 'stale';
+      if (row.status !== 'live') return 'idle';
       const state =
         known?.lastSeq === row.lastSeq && known.state.cycle.cycleNo === row.cycleNo
           ? known.state
-          : await loadState(client, row);
+          : await loadState(client, id, row);
 
       const seq = row.lastSeq + 1;
       const now = new Date();
       const delivery = nextDelivery(state, seq);
       let next = delivery.state;
-      await insertBall(client, delivery.ball, state.cycle.cycleNo, now);
+      await insertBall(client, id, delivery.ball, state.cycle.cycleNo, now);
       if (delivery.result !== null) {
         await client.query(
           `UPDATE match_cycles SET result = $3, ended_at = $4 WHERE match_id = $1 AND cycle_no = $2`,
-          [MATCH_ID, state.cycle.cycleNo, delivery.result, now],
+          [id, state.cycle.cycleNo, delivery.result, now],
         );
-        next = await createCycle(client, state.cycle.cycleNo + 1, seq + 1, now);
       }
-      await saveScore(client, next, seq);
+      if (delivery.result !== null && id === 'demo') {
+        next = await startCycle(client, id, { cycleNo: row.cycleNo, lastSeq: seq }, now);
+      } else {
+        await saveScore(client, id, next, seq, delivery.result === null ? 'live' : 'completed');
+      }
       mark?.('write');
 
       const ball: Ball = { ...delivery.ball, result: delivery.result, emittedAt: now.toISOString() };
@@ -90,20 +99,27 @@ export async function openStore(pool: pg.Pool): Promise<MatchStore> {
     }, mark);
 
   return {
-    getMatch: () => readMatch(pool),
-    hasMatch: (id) => id === MATCH_ID,
-    getBalls: (since, limit) => readBalls(pool, since, limit),
-    getLast: () => readLast(pool),
+    getMatch: () => readMatch(pool, id),
+    getBalls: (since, limit) => readBalls(pool, id, since, limit),
+    getLast: () => readLast(pool, id),
     async bowl(expectedSeq, mark) {
       const saved = await bowlOnce(expectedSeq, mark);
-      if (!saved) return 'stale';
+      if (typeof saved === 'string') return saved;
       known = saved.known;
       return saved.ball;
     },
+    start: (request) =>
+      inTransaction(pool, async (client) => {
+        const row = await lockMatch(client, id);
+        if (row.status === 'live') return 'already_running';
+        await startCycle(client, id, row, new Date(), request);
+        return 'started';
+      }),
   };
 }
 
 interface MatchRow {
+  status: Match['status'];
   cycleNo: number;
   lastSeq: number;
   innings: number;
@@ -115,15 +131,16 @@ interface MatchRow {
 }
 
 /** Whoever holds this lock is the only one who can bowl. */
-async function lockMatch(client: pg.PoolClient): Promise<MatchRow> {
+async function lockMatch(client: pg.PoolClient, id: MatchId): Promise<MatchRow> {
   const { rows } = await client.query(
-    `SELECT cycle_no, last_seq, innings, over_no, score, wickets, legal_balls, target
+    `SELECT status, cycle_no, last_seq, innings, over_no, score, wickets, legal_balls, target
      FROM matches WHERE id = $1 FOR UPDATE`,
-    [MATCH_ID],
+    [id],
   );
   const row = rows[0];
   if (!row) throw new Error('The match row is missing');
   return {
+    status: row.status,
     cycleNo: row.cycle_no,
     lastSeq: toNumber(row.last_seq),
     innings: row.innings,
@@ -135,17 +152,18 @@ async function lockMatch(client: pg.PoolClient): Promise<MatchRow> {
   };
 }
 
-async function loadState(client: pg.PoolClient, row: MatchRow): Promise<MatchState> {
+async function loadState(client: pg.PoolClient, id: MatchId, row: MatchRow): Promise<MatchState> {
   const { rows } = await client.query(
-    `SELECT seed, team1, team2, venue, toss_winner, toss_decision, first_seq
+    `SELECT seed, scenario, team1, team2, venue, toss_winner, toss_decision, first_seq
      FROM match_cycles WHERE match_id = $1 AND cycle_no = $2`,
-    [MATCH_ID, row.cycleNo],
+    [id, row.cycleNo],
   );
   const stored = rows[0];
   if (!stored) throw new Error('The current match is missing');
   const cycle: Cycle = {
     cycleNo: row.cycleNo,
     seed: stored.seed,
+    scenario: stored.scenario,
     team1: stored.team1,
     team2: stored.team2,
     venue: stored.venue,
@@ -154,7 +172,7 @@ async function loadState(client: pg.PoolClient, row: MatchRow): Promise<MatchSta
     firstSeq: toNumber(stored.first_seq),
   };
   const count = row.lastSeq - cycle.firstSeq + 1;
-  const balls = count > 0 ? await readBalls(client, cycle.firstSeq - 1, count) : [];
+  const balls = count > 0 ? await readBalls(client, id, cycle.firstSeq - 1, count) : [];
   const state = rebuildMatch(cycle, balls);
   const { innings } = state;
   if (
@@ -171,46 +189,63 @@ async function loadState(client: pg.PoolClient, row: MatchRow): Promise<MatchSta
   return state;
 }
 
-async function createCycle(
+/** Creates the next match and makes it the current one. `seq` continues from the last. */
+async function startCycle(
   client: pg.PoolClient,
-  cycleNo: number,
-  firstSeq: number,
+  id: MatchId,
+  { cycleNo, lastSeq }: Pick<MatchRow, 'cycleNo' | 'lastSeq'>,
   now: Date,
+  { seed = randomSeed(), scenario }: SimulateRequest = { seed: undefined, scenario: 'standard' },
 ): Promise<MatchState> {
-  const seed = randomBytes(8).readBigInt64BE().toString();
-  const cycle = newCycle(seed, cycleNo, firstSeq);
+  const cycle = newCycle(seed, cycleNo + 1, lastSeq + 1, scenario);
   await client.query(
     `INSERT INTO match_cycles (match_id, cycle_no, seed, scenario, team1, team2, venue,
        toss_winner, toss_decision, first_seq, started_at)
-     VALUES ($1, $2, $3, 'standard', $4, $5, $6, $7, $8, $9, $10)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
-      MATCH_ID, cycleNo, seed, cycle.team1, cycle.team2, cycle.venue,
-      cycle.tossWinner, cycle.tossDecision, firstSeq, now,
+      id, cycle.cycleNo, seed, scenario, cycle.team1, cycle.team2, cycle.venue,
+      cycle.tossWinner, cycle.tossDecision, cycle.firstSeq, now,
     ],
   );
-  return startMatch(cycle);
+  const state = startMatch(cycle);
+  await saveScore(client, id, state, lastSeq, 'live');
+  return state;
 }
 
-async function saveScore(client: pg.PoolClient, { cycle, innings }: MatchState, lastSeq: number) {
+const randomSeed = () => randomBytes(8).readBigInt64BE().toString();
+
+async function saveScore(
+  client: pg.PoolClient,
+  id: MatchId,
+  { cycle, innings }: MatchState,
+  lastSeq: number,
+  status: Match['status'],
+) {
   await client.query(
     `UPDATE matches SET cycle_no = $2, last_seq = $3, innings = $4, over_no = $5, score = $6,
-       wickets = $7, legal_balls = $8, target = $9
+       wickets = $7, legal_balls = $8, target = $9, status = $10
      WHERE id = $1`,
     [
-      MATCH_ID, cycle.cycleNo, lastSeq, innings.innings, innings.currentOver, innings.score,
-      innings.wickets, innings.legalBalls, innings.target,
+      id, cycle.cycleNo, lastSeq, innings.innings, innings.currentOver, innings.score,
+      innings.wickets, innings.legalBalls, innings.target, status,
     ],
   );
 }
 
-async function insertBall(client: pg.PoolClient, ball: SimulatedBall, cycleNo: number, now: Date) {
+async function insertBall(
+  client: pg.PoolClient,
+  id: MatchId,
+  ball: SimulatedBall,
+  cycleNo: number,
+  now: Date,
+) {
   await client.query(
     `INSERT INTO balls (match_id, seq, cycle_no, innings, over_no, ball_no, striker, non_striker,
        bowler, batter_runs, extras, runs, extras_type, legal_ball, free_hit, wicket_kind,
        player_out, fielder, emitted_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
     [
-      MATCH_ID, ball.seq, cycleNo, ball.innings, ball.over, ball.ball, ball.striker,
+      id, ball.seq, cycleNo, ball.innings, ball.over, ball.ball, ball.striker,
       ball.nonStriker, ball.bowler, ball.batterRuns, ball.extras, ball.runs, ball.extrasType,
       ball.legalBall, ball.freeHit, ball.dismissal?.kind ?? null,
       ball.dismissal?.playerOut ?? null, ball.dismissal?.fielder ?? null, now,
@@ -218,12 +253,12 @@ async function insertBall(client: pg.PoolClient, ball: SimulatedBall, cycleNo: n
   );
 }
 
-async function readLast(db: Queryable): Promise<LastBall> {
+async function readLast(db: Queryable, id: MatchId): Promise<LastBall> {
   const { rows } = await db.query(
     `SELECT m.last_seq, (SELECT b.emitted_at FROM balls b WHERE b.match_id = m.id
                          ORDER BY b.seq DESC LIMIT 1) AS emitted_at
      FROM matches m WHERE m.id = $1`,
-    [MATCH_ID],
+    [id],
   );
   const row = rows[0];
   if (!row) throw new Error('The match is missing');
@@ -232,17 +267,17 @@ async function readLast(db: Queryable): Promise<LastBall> {
 
 // The two reads below feed the API and the WebSocket, so neither may select the seed.
 
-async function readMatch(db: Queryable): Promise<Match> {
+async function readMatch(db: Queryable, id: MatchId): Promise<Match> {
   const { rows } = await db.query(
     `SELECT m.id, m.status, m.innings, m.over_no, m.score, m.wickets, m.legal_balls, m.target,
        m.last_seq, c.team1, c.team2, c.venue, c.toss_winner, c.toss_decision, c.first_seq,
-       previous.result AS last_result
+       coalesce(c.result, previous.result) AS last_result
      FROM matches m
-     JOIN match_cycles c ON c.match_id = m.id AND c.cycle_no = m.cycle_no
+     LEFT JOIN match_cycles c ON c.match_id = m.id AND c.cycle_no = m.cycle_no
      LEFT JOIN match_cycles previous
        ON previous.match_id = m.id AND previous.cycle_no = m.cycle_no - 1
      WHERE m.id = $1`,
-    [MATCH_ID],
+    [id],
   );
   const row = rows[0];
   if (!row) throw new Error('The match is missing');
@@ -260,30 +295,37 @@ async function readMatch(db: Queryable): Promise<Match> {
       legalBalls: row.legal_balls,
       target: row.target,
     }),
-    battingTeam: battingTeam(tossOf(row), row.innings),
+    battingTeam: row.team1 && battingTeam(tossOf(row), row.innings),
     mode: 'simulation',
     lastSeq: toNumber(row.last_seq),
-    matchStartSeq: toNumber(row.first_seq),
+    matchStartSeq: row.first_seq === null ? toNumber(row.last_seq) + 1 : toNumber(row.first_seq),
     lastResult: row.last_result,
   };
 }
 
-async function readBalls(db: Queryable, since: number, limit: number): Promise<Ball[]> {
-  // A match's last ball is the one just before the next match's first.
+async function readBalls(
+  db: Queryable,
+  id: MatchId,
+  since: number,
+  limit: number,
+): Promise<Ball[]> {
+  // A match's last ball is the one just before the next match's first. If there is no next
+  // match, as in sandbox, it is the last ball of all.
   const { rows } = await db.query(
     `SELECT b.seq, b.innings, b.over_no, b.ball_no, b.runs, b.batter_runs, b.extras,
        b.extras_type, b.legal_ball, b.free_hit, b.wicket_kind, b.player_out, b.fielder,
        b.striker, b.non_striker, b.bowler, b.commentary, b.commentary_source, b.emitted_at,
        c.team1, c.team2, c.toss_winner, c.toss_decision,
-       CASE WHEN following.first_seq = b.seq + 1 THEN c.result END AS result
+       CASE WHEN b.seq + 1 = coalesce(following.first_seq, m.last_seq + 1) THEN c.result END AS result
      FROM balls b
+     JOIN matches m ON m.id = b.match_id
      JOIN match_cycles c ON c.match_id = b.match_id AND c.cycle_no = b.cycle_no
      LEFT JOIN match_cycles following
        ON following.match_id = b.match_id AND following.cycle_no = b.cycle_no + 1
      WHERE b.match_id = $1 AND b.seq > $2
      ORDER BY b.seq
      LIMIT $3`,
-    [MATCH_ID, since, limit],
+    [id, since, limit],
   );
   return rows.map(toBall);
 }

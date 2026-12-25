@@ -3,11 +3,11 @@ import { createHmac } from 'node:crypto';
 export type Random = () => number;
 
 /**
- * Repeatable numbers from 0 up to 1. The label is a delivery's position in its match, or
- * "setup" for the choices made before the first ball. HMAC is used because a simple
+ * Repeatable numbers from 0 up to 1. The label is a delivery's position in its match, "setup"
+ * for the choices made before the first ball, or "extras" for that scenario's plan. HMAC is used because a simple
  * generator's seed could be worked out from the public balls, revealing future overs.
  */
-export function randomFor(seed: string, label: number | 'setup'): Random {
+export function randomFor(seed: string, label: number | 'setup' | 'extras'): Random {
   let block = Buffer.alloc(0);
   let offset = 0;
   let blockNumber = 0;

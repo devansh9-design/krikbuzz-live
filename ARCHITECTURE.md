@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline without predictions, the WebSocket hub for balls only, the live page, the `matches`, `match_cycles` and `balls` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline without predictions, the WebSocket hub for balls only, the live page with its login form, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls` and `users` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -68,6 +68,13 @@ The client connects with the last `seq` it received. The server then:
 Every ball is saved before it is broadcast, so it is in the history, the queue, or both. If it is in both, it is sent once. `since=0` works the same way, starting from the very first stored ball.
 
 Balls carry no score, so the page works it out from the current match's balls. The function it uses, in `src/shared/scoreboard.ts`, is also the one the server uses for the stored score, so there is one set of scoring rules.
+
+## Accounts and roles
+
+- **Passwords** are hashed with Argon2id, one at a time and on another thread, so a burst of sign-ups can't hold up a ball.
+- **Tokens** hold only the user id and the expiry. Every endpoint that needs a login uses one check, which reads the user from the database, so a changed role counts at once. A second check allows only admins.
+- **The login limit** is kept in memory, for each email and address together. An attempt counts before its password is checked, so requests sent together can't get past it. A restart clears it.
+- **`sandbox`** has its own timer and row lock, and otherwise shares all of `demo`'s code. When its match ends, no other follows. Its timer then checks every 5 s whether another server has started one, because two servers overlap during a deployment.
 
 ## How invented statistics are prevented
 

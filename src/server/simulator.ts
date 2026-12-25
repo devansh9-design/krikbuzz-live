@@ -12,14 +12,9 @@ import {
   newScoreboard,
   type Scoreboard,
 } from '../shared/scoreboard.js';
-import type { Ball, Dismissal, DismissalKind, ExtrasType } from '../shared/types.js';
-import {
-  phaseOf,
-  PLACEHOLDER_BYE_RUNS,
-  PLACEHOLDER_DISMISSALS,
-  PLACEHOLDER_OUTCOMES,
-} from './probabilities.js';
-import { pickOne, pickWeighted, randomFor, type Random } from './random.js';
+import type { Ball, Dismissal, DismissalKind, ExtrasType, Scenario } from '../shared/types.js';
+import { chooseOutcome } from './outcomes.js';
+import { pickOne, randomFor, type Random } from './random.js';
 import type { Squad } from './squads.js';
 
 export interface InningsState extends Scoreboard {
@@ -77,11 +72,12 @@ export function simulateDelivery(
   position: number,
   seq: number,
   state: InningsState,
+  scenario: Scenario = 'standard',
 ): Delivery {
   if (isInningsOver(state)) throw new Error('The innings is over');
   const random = randomFor(seed, position);
   const ready = startOverIfNeeded(state, random);
-  return applyOutcome(ready, seq, drawOutcome(ready, random));
+  return applyOutcome(ready, seq, chooseOutcome(scenario, { seed, position, state: ready, random }));
 }
 
 function startOverIfNeeded(state: InningsState, random: Random): InningsState {
@@ -121,33 +117,6 @@ export function availableBowlers(state: InningsState): string[] {
     }, 0);
     return capacity >= oversAfterThis;
   });
-}
-
-function drawOutcome(state: InningsState, random: Random): Outcome {
-  const name = pickWeighted(random, PLACEHOLDER_OUTCOMES[phaseOf(state.currentOver)]);
-  switch (name) {
-    case 'wide':
-    case 'no_ball':
-      return { type: name };
-    case 'bye':
-    case 'leg_bye':
-      return { type: name, runs: Number(pickWeighted(random, PLACEHOLDER_BYE_RUNS)) };
-    case 'wicket':
-      return drawWicket(state, random);
-    default:
-      return { type: 'runs', runs: Number(name) as 0 | 1 | 2 | 3 | 4 | 6 };
-  }
-}
-
-function drawWicket(state: InningsState, random: Random): Outcome {
-  const kind = pickWeighted(random, PLACEHOLDER_DISMISSALS);
-  const fielders = state.bowling.players.map((player) => player.name);
-  let fielder: string | null = null;
-  if (kind === 'stumped') fielder = state.bowling.wicketKeeper;
-  if (kind === 'caught' || kind === 'run_out') fielder = pickOne(random, fielders);
-  const playerOut =
-    kind === 'run_out' ? pickOne(random, [state.striker, state.nonStriker]) : state.striker;
-  return { type: 'wicket', kind, playerOut, fielder };
 }
 
 /** Applies the T20 rules to one outcome. The over must already have a bowler. */

@@ -4,10 +4,13 @@ import { stopwatch, type BallTiming } from './timing.js';
 import { backoff, sleep } from './wait.js';
 
 const CATCH_UP_BLOCK = 500;
+/** With no match on, how often to check whether another server has started one. */
+const IDLE_CHECK_MS = 5_000;
 
 export interface TimerOptions {
   store: MatchStore;
   intervalMs: number;
+  idleCheckMs?: number;
   /** Called with every committed ball, in order, including those another server bowled. */
   publish(ball: Ball): Promise<number> | void;
   onError(error: unknown, message: string): void;
@@ -16,14 +19,19 @@ export interface TimerOptions {
 }
 
 export interface Timer {
+  /** Call it when a match has been started, so that its first ball doesn't wait. */
+  wake(): void;
   /** Finishes the current ball, if there is one. */
   stop(): Promise<void>;
 }
 
 /** Bowls each ball `intervalMs` after the stored time of the last one. */
-export function startTimer({ store, intervalMs, publish, onError, onTiming }: TimerOptions): Timer {
+export function startTimer(options: TimerOptions): Timer {
+  const { store, intervalMs, idleCheckMs = IDLE_CHECK_MS, publish, onError, onTiming } = options;
   const stopping = new AbortController();
   const { signal } = stopping;
+  /** Replaced after each wait. Waking the timer early makes the next wait end at once. */
+  let idle = new AbortController();
 
   /** The last ball this server has published, or found when it started. */
   let last: LastBall | null = null;
@@ -46,6 +54,11 @@ export function startTimer({ store, intervalMs, publish, onError, onTiming }: Ti
     const late = performance.now() - startAt;
     const { steps, mark } = stopwatch();
     const ball = await store.bowl(last.seq, mark);
+    if (ball === 'idle') {
+      await sleep(idleCheckMs, AbortSignal.any([signal, idle.signal]));
+      idle = new AbortController();
+      return;
+    }
     if (ball !== 'stale') {
       const sent = release(ball);
       mark('broadcast');
@@ -82,6 +95,7 @@ export function startTimer({ store, intervalMs, publish, onError, onTiming }: Ti
 
   const finished = run();
   return {
+    wake: () => idle.abort(),
     stop() {
       stopping.abort();
       return finished;

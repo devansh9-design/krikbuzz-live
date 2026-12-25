@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Everything else in the description above is planned.
+**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, and an admin can start an extra match called `sandbox`. Watching never needs a login. Everything else in the description above is planned.
 
 **Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute.
 
@@ -20,8 +20,8 @@ A feature is marked **Done** only once its tests pass on the live link.
 
 | Feature | Status |
 |---|---|
-| M1 Auth and roles | Not started |
-| M2 Live feed and scoreboard | In progress: works on the live link. Left: the admin-only `simulate` endpoint and the `sandbox` match |
+| M1 Auth and roles | In progress: built, and passes locally. Left: the checks on the live link |
+| M2 Live feed and scoreboard | In progress: works on the live link. The admin-only `simulate` endpoint and the `sandbox` match pass locally. Left: checking those two on the live link |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | Not started |
 | M5 Fan chat and moderation | Not started |
@@ -36,7 +36,8 @@ Needs Node 22.12 or later, 24, or 26 (tested with Node 24.11 on Windows 11) and 
 
 1. Create two databases, `krikbuzz_dev` and `krikbuzz_test`. **The tests delete everything in the test one.**
 2. Copy `.env.example` to `.env` and put your PostgreSQL password in both URLs. Never commit `.env`.
-3. Run:
+3. In `.env`, also fill in `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The server doesn't start without them.
+4. Run:
 
 ```
 npm install
@@ -59,6 +60,18 @@ To run the load test against a running server, with its address, the number of c
 npm run test:load -- http://localhost:3000 50 300
 ```
 
+Add `--signups 50` to create 50 accounts, all together, a quarter of the way through.
+
+To check accounts and the admin-only endpoint. The admin login of that server comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, in the terminal or else in `.env`, and is never printed:
+
+```powershell
+npm run test:auth -- http://localhost:3000
+```
+
+With `--forged`, it checks only that forged address headers can't get around the login limit, and needs no admin login.
+
+Both scripts leave their accounts in the database, with addresses such as `check-…@example.com` and `load-…@example.com`.
+
 ### Environment variables
 
 | Variable | Status | Purpose |
@@ -69,34 +82,42 @@ npm run test:load -- http://localhost:3000 50 300
 | `PORT` | Optional | Default 3000 |
 | `BALL_INTERVAL_MS` | Optional | Time between balls. Default 2500; the server refuses to start above 3000 |
 | `LOG_BALL_TIMING` | Optional | `1` logs one line for each ball with the milliseconds spent on each step: starting `late`, getting a connection (`connect`), `begin`, `lock`, `write`, `commit`, `broadcast`, and `flush` (until the network has taken it for every client) |
-| `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `GEMINI_API_KEY` | Planned | See SPEC section 3.13 |
+| `JWT_SECRET` | Required | Signs login tokens. At least 32 characters. Changing it logs everyone out |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Required | The admin account, created at startup. A changed password replaces the old one at the next start. If a fan already has that email, nothing changes and an error is logged |
+| `GEMINI_API_KEY` | Planned | See SPEC section 3.13 |
 
 ### API so far
 
 | Endpoint | Returns |
 |---|---|
 | `GET /api/health` | `{ "status": "ok" }` |
-| `GET /api/matches` | The current match |
-| `GET /api/matches/demo/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
-| `/ws?matchId=demo&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
+| `POST /api/auth/signup` `{email,password,name}` | 201 `{ token, user }`. Always a fan |
+| `POST /api/auth/login` `{email,password}` | 200 `{ token, user }`. After 10 failures in 15 minutes for one email from one address, 429 with `Retry-After` |
+| `POST /api/matches/:id/simulate` `{seed,scenario}` | Admin only, body optional. 202 `{ status, matchId }`. Plays one match in `sandbox`; `demo` is always `already_running`. Scenarios: `standard`, `extras`, `all_out`, `tie` |
+| `GET /api/matches` | `demo`, then `sandbox` |
+| `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
+| `/ws?matchId=:id&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
 
 The WebSocket sends only `ball` messages for now, and ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
 
 ## Load test (live link)
 
-**Result: not passed.** Two of three runs broke one limit each, a different one each time. No ball was ever lost. Measured on 24 Dec 2026 against https://krikbuzz-live-z1it.onrender.com, from one home computer. In each run, 50 clients watched for about 5 minutes, and 10 of them were cut off at random and reconnected with their last `seq`.
+**Result: not reliable yet.** Two of four runs broke one limit each, a different one each time. The other two passed. No ball was ever lost. Measured on 24 Dec 2026 (UTC) against https://krikbuzz-live-z1it.onrender.com, from one home computer. In each run, 50 clients watched for about 5 minutes, and 10 of them were cut off at random and reconnected with their last `seq`.
 
-| Check | Run 1 (300 s, 119 balls) | Run 2 (290 s, 115 balls) | Run 3 (300 s, 119 balls) | Limit |
-|---|---|---|---|---|
-| Missing, repeated or out-of-order balls | 0 | 0 | 0 | 0 |
-| First to last client receiving a ball, median | 7 ms | 11 ms | 5 ms | |
-| The same, maximum | **2431 ms: failed** | 187 ms | 559 ms | 1 s |
-| Received after `emittedAt`, median | 618 ms | 606 ms | 639 ms | Warning above 1 s |
-| The same, maximum | 3034 ms | 795 ms | 1303 ms | |
-| Longest gap between balls | 2.79 s | 2.67 s | **3.20 s: failed** | 3 s |
+| Check | Run 1 (300 s, 119 balls) | Run 2 (290 s, 115 balls) | Run 3 (300 s, 119 balls) | Run 4 (300 s, 120 balls) | Limit |
+|---|---|---|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 | 0 | 0 | 0 |
+| First to last client receiving a ball, median | 7 ms | 11 ms | 5 ms | 9 ms | |
+| The same, maximum | **2431 ms: failed** | 187 ms | 559 ms | 122 ms | 1 s |
+| Received after `emittedAt`, median | 618 ms | 606 ms | 639 ms | 100 ms | Warning above 1 s |
+| The same, maximum | 3034 ms | 795 ms | 1303 ms | 310 ms | |
+| Longest gap between balls | 2.79 s | 2.67 s | **3.20 s: failed** | 2.66 s | 3 s |
 
-- Other checks were running against the server during run 1. Run 2 used a copy of the script that also recorded which clients were late. Run 3 was the official script with nothing else running.
-- In run 3 the server created the balls on time: the longest gap between stored `emittedAt` times was 2.63 s. The rest of the delay came from saving a ball or from the network; these runs couldn't tell which. `LOG_BALL_TIMING` was added afterwards to answer that, and hasn't been used on the live link yet.
+- Other checks were running against the server during run 1. Run 3 was the official script with nothing else running. Runs 2 and 4 used a copy with the same limits that also recorded when each ball arrived, plus a few connections to time the network.
+- In run 3 the server created the balls on time: the longest gap between stored `emittedAt` times was 2.63 s. The rest of the delay came from saving a ball or from the network; runs 1 to 3 couldn't tell which.
+- Run 4 had `LOG_BALL_TIMING` on. **The delay in that run came from the network, not the server or Supabase.** For 118 of 120 balls, every step on the server took under 10 ms. Typically the write took 6 ms, the commit 4 ms and the broadcast 2 ms. The slowest steps were a 15 ms wait for the lock and a 14 ms write. Balls still reached the clients 40 to 275 ms after `emittedAt`, and the slowest arrivals had normal server times. Runs 1 and 3 probably failed for the same reason, but they weren't timed.
+- The typical delay fell from about 600 ms to 100 ms between runs with a similar network round trip, so most of the earlier figure was probably a difference between the two clocks.
+- About 3.5 minutes into run 4, all 50 clients lost their connections at once and caught up by themselves. The server didn't restart or notice: it counted the dead connections as live for more than a minute and a half. The break was in the network, on either side of Render's proxy; which side isn't known.
 - The server used about 3% of its CPU allowance and at most 60 MB of memory, so it wasn't overloaded.
 - If many clients connect while the free server is asleep, Render may refuse them with 429 for a few minutes. Open the page and wait for the score before testing.
 
@@ -107,7 +128,9 @@ The WebSocket sends only `ball` messages for now, and ignores anything sent to i
 - **Probably not Cloudflare,** which carries Render's traffic: another service behind Cloudflare (Discord's gateway) delivered its own 4002 to the same computer.
 - **Probably Render's proxy.** After the server has closed, something still answers pings, which the server itself doesn't do. It ends the connection about 20 s later.
 
-This isn't confirmed by Render, and no setting or server change that fixes it has been found. 1001, sent when the server stops, is probably lost too; that wasn't tested.
+This isn't confirmed by Render, and no setting or server change that fixes it has been found.
+
+**1001 is lost too.** When a deployment stopped the old server, three connected clients got no close code. They were silent for about 11 s, then got 1006, reconnected and caught up with nothing missing or repeated. Open pages therefore stand still for 10 to 15 s after a deployment.
 
 `/api/health`, `/api/matches` and `/api/matches/demo/balls` all work.
 
@@ -124,7 +147,18 @@ This isn't confirmed by Render, and no setting or server change that fixes it ha
 | Received after `emittedAt` | median 5 ms, 95% 7 ms, maximum 69 ms | Warning if the median is above 1 s |
 | Longest gap between balls | 2.54 s | 3 s |
 
+A shorter run on 25 Dec 2026 also created 50 accounts, all together. 50 clients for 60 s, 23 balls: none missing, repeated or out of order, at most 2 ms between the first and last client, and a longest gap of 2.52 s. The accounts took 0.56 s in all, so this computer says little about the free server, which has 0.1 CPU.
+
 Balls received while catching up after a reconnect aren't timed. "Received after `emittedAt`" compares two clocks, so against a server on another computer it includes any difference between them. With fewer than 20 clients, half are cut off instead of 10.
+
+## Visitor addresses
+
+The login limit needs the visitor's real address. Checked on 25 Dec 2026:
+
+- Render's reference documentation doesn't say how `X-Forwarded-For` is built. Its [PocketBase guide](https://render.com/articles/host-pocketbase-on-render) does: a visitor's own value is kept in that header, while `CF-Connecting-IP` is set by the proxy, and a request that brings its own is refused with 403.
+- The live link agreed: requests with a forged `CF-Connecting-IP` got 403.
+
+So on Render the server uses only `CF-Connecting-IP`. Elsewhere it ignores every such header and uses the connection's own address. The addresses of one IPv6 /64 count as one. **The full test on the live link hasn't been run yet.**
 
 ## Measured storage
 
@@ -154,7 +188,11 @@ In this build:
 - When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
 - Clients catching up each read history from the database. The shared history blocks in SPEC 3.5 aren't built.
-- `POST /api/matches/:id/simulate` and the `sandbox` match aren't built, because they need an admin login.
+- The `sandbox` match can be followed only through the API and WebSocket. It has no page, and starting it has no button.
+- Changing `ADMIN_EMAIL` creates another admin. The old one stays an admin until it is changed in the database.
+- Logging out only forgets the token in that browser. A copied token works until it expires, up to 7 days, or until `JWT_SECRET` changes.
+- The name and role on the page come from the last login. The server always checks the real role.
+- Sign-ups aren't limited, and the login limit starts again when the server restarts.
 - The full ball history is sent in blocks but isn't compressed or rate-limited yet.
 
 The project uses only free services, so some requirements can't be guaranteed. SPEC section 1 has the full list. Storage (locally) and live delivery have been measured so far (above).

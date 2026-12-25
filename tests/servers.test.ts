@@ -2,12 +2,12 @@
 
 import type pg from 'pg';
 import { afterAll, afterEach, beforeEach, expect, it } from 'vitest';
-import { startServer, type RunningServer } from '../src/server/server.js';
+import type { RunningServer } from '../src/server/server.js';
 import { openStore, type MatchStore } from '../src/server/store.js';
 import { startTimer } from '../src/server/timer.js';
 import { timingLine, type BallTiming } from '../src/server/timing.js';
 import type { Ball } from '../src/shared/types.js';
-import { ballsOverRest, bowlNext, newTestPool, pause, range, until, Viewer, wipe } from './helpers.js';
+import { ballsOverRest, bowlNext, newTestPool, pause, range, until, Viewer, wipe, startTestServer } from './helpers.js';
 
 const pool = newTestPool();
 const otherPool = newTestPool();
@@ -15,7 +15,7 @@ const servers = new Set<RunningServer>();
 const viewers: Viewer[] = [];
 
 const start = async (intervalMs: number, on: pg.Pool = pool, port = 0) => {
-  const server = await startServer({ pool: on, port, intervalMs, logStream: { write: () => {} } });
+  const server = await startTestServer({ pool: on, port, intervalMs, logStream: { write: () => {} } });
   servers.add(server);
   return server;
 };
@@ -174,7 +174,7 @@ it('times each step of a ball, and blames the right one for a delay', async () =
       FOR EACH ROW WHEN (NEW.seq = 5) EXECUTE FUNCTION slow_ball()`);
   try {
     const timings: BallTiming[] = [];
-    const server = await startServer({
+    const server = await startTestServer({
       pool, port: 0, intervalMs: 300, onTiming: (timing) => timings.push(timing),
     });
     servers.add(server);

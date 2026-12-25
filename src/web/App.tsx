@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { oversAfter } from '../shared/rules.js';
 import type { Ball, Match } from '../shared/types.js';
+import { Account } from './Account.js';
 import { startFeed, type FeedState } from './feed.js';
 
 export function App() {
@@ -17,6 +18,7 @@ export function App() {
 
   return (
     <main>
+      <Account />
       <div className="labels">
         <p className="label">Simulated match</p>
         <p role="status" className={`connection ${connection ?? ''}`}>
