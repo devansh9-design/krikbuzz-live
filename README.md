@@ -20,7 +20,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 
 | Feature | Status |
 |---|---|
-| M1 Auth and roles | In progress: built, and passes locally. Left: the checks on the live link |
+| M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
 | M2 Live feed and scoreboard | In progress: works on the live link. The admin-only `simulate` endpoint and the `sandbox` match pass locally. Left: checking those two on the live link |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | Not started |
@@ -121,6 +121,17 @@ The WebSocket sends only `ball` messages for now, and ignores anything sent to i
 - The server used about 3% of its CPU allowance and at most 60 MB of memory, so it wasn't overloaded.
 - If many clients connect while the free server is asleep, Render may refuse them with 429 for a few minutes. Open the page and wait for the score before testing.
 
+**With 50 sign-ups: passed.** On 25 Dec 2026, 50 clients watched the live link for 300 s (119 balls), and 50 accounts were created all together during the run. 10 clients were cut off and reconnected.
+
+| Check | Result | Limit |
+|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 |
+| First to last client receiving a ball | median 14 ms, 95% 33 ms, maximum 244 ms | 1 s |
+| Longest gap between balls | 2.75 s | 3 s |
+| Accounts created | 50 of 50; median wait 3.7 s, longest 6.1 s | All |
+
+Passwords are hashed one at a time, so sign-ups that arrive together wait for each other. The delay after `emittedAt` came out negative (median -110 ms), so the two clocks differed and that figure means nothing here.
+
 **Close codes don't work on the live link.** Clients that should get 4400 or 4404 see an open, silent connection for about 20 s, then 1006. The same build sends the codes correctly on a local computer. What was tested on 24 Dec 2026:
 
 - **Not timing.** Waiting 250 ms before closing didn't help: 0 of 120 connections got their code, so that wait was removed. The server's own 1009 code, for an oversized message, is lost as well, even 8 s into a working connection.
@@ -158,7 +169,7 @@ The login limit needs the visitor's real address. Checked on 25 Dec 2026:
 - Render's reference documentation doesn't say how `X-Forwarded-For` is built. Its [PocketBase guide](https://render.com/articles/host-pocketbase-on-render) does: a visitor's own value is kept in that header, while `CF-Connecting-IP` is set by the proxy, and a request that brings its own is refused with 403.
 - The live link agreed: requests with a forged `CF-Connecting-IP` got 403.
 
-So on Render the server uses only `CF-Connecting-IP`. Elsewhere it ignores every such header and uses the connection's own address. The addresses of one IPv6 /64 count as one. **The full test on the live link hasn't been run yet.**
+So on Render the server uses only `CF-Connecting-IP`. Elsewhere it ignores every such header and uses the connection's own address. The addresses of one IPv6 /64 count as one. On the live link, 11 failed logins for one email, each with a different forged `X-Forwarded-For`, gave ten 401s and then 429. Forged `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP` and `Forwarded` headers didn't get another try. The same email then got the normal 401 from a phone on mobile data, while the first computer was still getting 429.
 
 ## Measured storage
 
