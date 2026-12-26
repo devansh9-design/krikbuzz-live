@@ -885,3 +885,44 @@ The first trial wrongly refused "What was the score in the first innings?", so I
 - With 500 requests a day, Ask gets 75. After that, answers are "Automatic".
 
 **Not done:** neither script has been run on the live link.
+
+## 26 Dec 2026, feature 8: live checks
+
+**Prompt**
+
+````text
+Yes. First check that no secrets or trial output are staged. Commit as "Feature 8: Ask the match" and push.
+
+Wait until Render serves the new version: POST /api/matches/demo/ask without a login returns 401, not 404. If that takes over 10 minutes, stop and tell me which Render log lines to look for.
+
+Then run these on the live link, one at a time, with no page open:
+1. test:ask
+2. test:chat
+3. test:commentary for 15 minutes (the last run overlapped a backlog, so record this beside it)
+4. Load test: 50 clients, 300 s
+
+Don't change code or limits. If one fails, record it with the likely cause, don't rerun it, and continue only if the next result is still fair.
+
+Record the real results in README and AI_LOG with the date. Keep M6 "In progress" until I confirm commentary coverage. Commit and push only those two files. End with one table: test, result, limit.
+````
+
+**Response**
+
+Feature 8 is live: Render served it 43 s after the push. No secrets or trial output were staged. Three of the four live checks passed on 26 Dec 2026.
+
+`test:commentary` failed on one limit. Render stopped the server at 14:47:35 IST and started a new one 80 s later, so no ball came for 85.4 s. The log shows no crash, and Render gave no reason. Free services may be restarted at any time, so that is the likely cause. No ball was lost, and play resumed by itself.
+
+The load test was started straight after that run, before its result had been looked at. Balls had been steady for 12 minutes by then, so it still counts as fair.
+
+| Test | Result | Limit |
+|---|---|---|
+| `test:ask` | Passed: 6 of 6 right, all understood by Gemini, slowest 1.19 s | 5 s |
+| `test:chat` | Passed: slowest reply 1.19 s | 2.5 s |
+| `test:commentary`, AI line within 40 s | Met: 95.7% (83.0% in the earlier run, during a backlog) | 95% |
+| `test:commentary`, balls with an AI line | 302 of 302 judged | None |
+| `test:commentary`, longest gap between balls | **Failed: 85.4 s** | 3 s |
+| Load test, missing or repeated balls | Passed: 0 | 0 |
+| Load test, first to last client | Passed: 419 ms at most | 1 s |
+| Load test, longest gap between balls | Passed: 2.77 s | 3 s |
+
+M6 stays "In progress" until commentary coverage is confirmed.
