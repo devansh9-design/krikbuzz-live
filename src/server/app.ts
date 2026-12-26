@@ -1,4 +1,5 @@
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
+import { createGzip } from 'node:zlib';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type {
@@ -8,9 +9,11 @@ import type {
 import type { Accounts } from './accounts.js';
 import type { Ask } from './ask.js';
 import type { Chat } from './chat.js';
-import { ASK, createChatLimit, createFanLimit } from './chat-limit.js';
+import { ASK, createChatLimit, createFanLimit, DOWNLOADS } from './chat-limit.js';
 import { safeError } from './db.js';
 import { ApiError, invalid } from './errors.js';
+import { acceptsGzip, compressJson, VARY } from './gzip.js';
+import { openHistories, type Histories } from './history.js';
 import { createLimit, type Limit } from './limit.js';
 import { createLoginLimit } from './login-limit.js';
 import type { Predictions } from './predictions.js';
@@ -33,6 +36,8 @@ export interface AppOptions {
   ask: Ask;
   /** For match reads and `simulate`. The hub, accounts, predictions, chat and ask must share it. */
   limit?: Limit;
+  /** The compressed blocks for full downloads. Whoever saves commentary must share them. */
+  histories?: Histories;
   /** Called when an admin has started a match. */
   onStarted?(id: MatchId): void;
   /** Called with each visible message once it is saved. */
@@ -46,6 +51,10 @@ export interface AppOptions {
 }
 
 const MAX_LIMIT = 1000;
+/** Downloads above this compressed size are limited. */
+const LARGE_BYTES = 10_000_000;
+/** Compressed, with its AI line. Measured on 2,000 live balls on 26 Dec 2026. */
+const BYTES_PER_BALL = 30;
 const HISTORY_BLOCK = 500;
 
 type GetBalls = MatchStore['getBalls'];
@@ -59,6 +68,14 @@ export function wholeNumber(value: unknown): number | null {
   return Number.isSafeInteger(number) ? number : null;
 }
 
+function limitOf(value: unknown): number {
+  const most = wholeNumber(value);
+  if (most === null || most < 1 || most > MAX_LIMIT) throw invalid(`limit must be from 1 to ${MAX_LIMIT}.`);
+  return most;
+}
+
+const isUserId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+
 export const isMatchId = (id: string | undefined): id is MatchId => id === 'demo' || id === 'sandbox';
 
 function matchIdOf(request: FastifyRequest): MatchId {
@@ -69,7 +86,7 @@ function matchIdOf(request: FastifyRequest): MatchId {
 
 export function buildApp(options: AppOptions): FastifyInstance {
   const {
-    stores, accounts, predictions, chat, ask, limit = createLimit(), onStarted, onChat, onRender = false, webRoot, logStream,
+    stores, accounts, predictions, chat, ask, limit = createLimit(), histories = openHistories(stores, limit), onStarted, onChat, onRender = false, webRoot, logStream,
   } = options;
   const app = Fastify({
     // Otherwise a request in progress during a stop keeps the server open for over a minute.
@@ -101,6 +118,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (body === '') done(null, undefined);
     else parseJson(request, body as string, done);
   });
+
+  app.addHook('onSend', compressJson);
 
   app.decorateRequest('user', null);
 
@@ -204,10 +223,18 @@ export function buildApp(options: AppOptions): FastifyInstance {
     },
   );
 
-  app.get('/api/matches/:id/leaderboard', async (request): Promise<LeaderboardResponse> => {
-    const matchId = matchIdOf(request);
-    return { matchId, leaderboard: await predictions.leaderboard(matchId) };
-  });
+  app.get<{ Querystring: { limit?: unknown; userId?: unknown } }>(
+    '/api/matches/:id/leaderboard',
+    async (request): Promise<LeaderboardResponse> => {
+      const matchId = matchIdOf(request);
+      const { limit: limitText, userId } = request.query;
+      const most = limitText === undefined ? Infinity : limitOf(limitText);
+      if (userId !== undefined && !isUserId(userId)) throw invalid('userId must be the id of a user.');
+      const leaderboard = await predictions.leaderboard(matchId);
+      // The fan's own row keeps its real rank. If it is among the first, it isn't repeated.
+      return { matchId, leaderboard: leaderboard.filter((entry, index) => index < most || entry.userId === userId) };
+    },
+  );
 
   const chatLimit = createChatLimit();
   app.post(
@@ -260,35 +287,61 @@ export function buildApp(options: AppOptions): FastifyInstance {
     },
   );
 
+  const downloadLimit = createFanLimit(DOWNLOADS);
+  /** Estimated from the number of balls, so it doesn't depend on what is in memory. */
+  function limitDownload(request: FastifyRequest, balls: number): void {
+    if (balls * BYTES_PER_BALL <= LARGE_BYTES) return;
+    const attempt = downloadLimit.start(visitorAddress(request, onRender));
+    if (!attempt.allowed) {
+      throw new ApiError(429, 'rate_limited', 'Too many large downloads. Try again later, or use limit or a later since.', {
+        'Retry-After': String(attempt.retryAfterSeconds),
+      });
+    }
+    // The hour runs from the start, however long the download takes.
+    attempt.sent();
+  }
+
   app.get<{ Querystring: { since?: unknown; limit?: unknown } }>(
     '/api/matches/:id/balls',
     async (request, reply) => {
-      const store = stores[matchIdOf(request)];
+      const matchId = matchIdOf(request);
+      const store = stores[matchId];
       const getBalls: GetBalls = (after, most) => limit(() => store.getBalls(after, most));
       const { since: sinceText = '0', limit: limitText } = request.query;
       const since = wholeNumber(sinceText);
       if (since === null) throw invalid('since must be a whole number of 0 or more.');
       if (limitText !== undefined) {
-        const most = wholeNumber(limitText);
-        if (most === null || most < 1 || most > MAX_LIMIT) {
-          throw invalid(`limit must be from 1 to ${MAX_LIMIT}.`);
-        }
-        const body: BallsResponse = { balls: await getBalls(since, most) };
+        const body: BallsResponse = { balls: await getBalls(since, limitOf(limitText)) };
         return body;
+      }
+      reply.type('application/json; charset=utf-8').headers(VARY);
+      const asGzip = acceptsGzip(request);
+      // Only the headers are wanted, so nothing is read or compressed.
+      if (request.method === 'HEAD') return reply.send();
+      if (since === 0) {
+        const download = await histories[matchId].open();
+        limitDownload(request, download.balls);
+        const body = await download.start(asGzip);
+        if (asGzip) reply.header('Content-Encoding', 'gzip');
+        return reply.send(body);
       }
       // Read before replying, so a database failure still gets a proper error response.
       const first = await getBalls(since, HISTORY_BLOCK);
-      return reply
-        .type('application/json; charset=utf-8')
-        .send(Readable.from(ballsJson(getBalls, first)));
+      if (first.length < HISTORY_BLOCK) return { balls: first } satisfies BallsResponse;
+      limitDownload(request, (await limit(() => store.getLast())).seq - since);
+      const body = Readable.from(ballsJson(getBalls, first));
+      if (!asGzip) return reply.send(body);
+      // Fastify handles an error in the result. The callback only stops it being thrown twice.
+      return reply.header('Content-Encoding', 'gzip').send(pipeline(body, createGzip(), () => undefined));
     },
   );
 
-  if (webRoot) app.register(fastifyStatic, { root: webRoot });
+  // The build puts a compressed copy next to each JS and CSS file.
+  if (webRoot) app.register(fastifyStatic, { root: webRoot, preCompressed: true });
   return app;
 }
 
-/** The whole history can be very large, so it is read and sent in blocks. */
+/** Balls after some later seq. There can still be very many, so they are read and sent in blocks. */
 async function* ballsJson(getBalls: GetBalls, first: Ball[]): AsyncGenerator<string> {
   yield '{"balls":[';
   let block = first;

@@ -129,6 +129,23 @@ Every ball is saved before it is broadcast, so it is in the history, the queue, 
 
 Balls carry no score, so the page works it out from the current match's balls. The function it uses, in `src/shared/scoreboard.ts`, is also the one the server uses for the stored score, so there is one set of scoring rules.
 
+## How the full history is downloaded
+
+`GET .../balls` without `limit`, from the first ball, uses compressed blocks that every download shares (`src/server/history.ts`).
+
+1. Block 0 has `seq` 1 to 500, block 1 the next 500, and so on. A full block is read and compressed when it is first needed, on zlib's own threads, so a live ball doesn't wait for it. Downloads that need the same block at once share the work.
+2. `src/server/gzip.ts` joins the blocks into one gzip stream, with one header and one checksum. The checksum of the whole is worked out from each block's, so nothing is read twice.
+3. The balls after the last full block are read and compressed for every download.
+4. A client that doesn't accept gzip gets the same blocks, unpacked one at a time.
+
+- **Changed lines:** the commentary store reports every line it saves, and only that ball's block is dropped. If a save fails, the line may still have been stored, so that block isn't kept for a minute.
+- **Deployments:** another server's lines aren't reported here, so nothing is kept for the first 3 minutes. Each full download then reads the whole history from the database again.
+- **Memory:** at most 48 MB of blocks are kept for each match centre, and the least recently used go first. If a whole history didn't fit, every download would push out the blocks that the next one needs first, and nothing would be saved. At about 30 bytes a ball, the 1.35 million balls expected by 31 Jan need about 41 MB, so they fit.
+- **Node's own heap** is limited to 256 MB in the `start` script. Otherwise it may keep hundreds of MB of garbage before collecting it, and Render stops a server that passes 512 MB.
+- **Slow clients:** the next block is only asked for once the client has taken the last one. When a client leaves, its download stops.
+- **WebSocket compression is off, on purpose.** Each ball would be compressed again for every client, on a server with 0.1 CPU, and one ball is too small to shrink much.
+- **JS and CSS** are compressed by the build, so the server only picks a file. Other JSON over 1 KB is compressed as it is sent.
+
 ## How Replay works
 
 Replay is only a second view in the browser (`src/web/replay.ts` and `src/web/ReplayView.tsx`). The server doesn't know about it.
@@ -194,7 +211,8 @@ A **match cycle** is one complete T20 match inside the permanent `demo` match ce
 | Save each ball before broadcasting | No ball is lost on a crash or reconnect | Each ball waits for a database write |
 | Scoring inside the ball transaction | Each over is scored exactly once | A very large number of predictions would delay the ball |
 | Balls created one at a time from a secret seed | Nobody can look up future overs | A match can't be prepared or cached in advance |
-| `since=0` returns the full history | Follows the brief exactly | Large downloads that could use up Render's 5 GB monthly bandwidth |
+| `since=0` returns the full history | Follows the brief exactly | Large downloads that could use up Render's 5 GB monthly bandwidth, though REST ones are about 10 times smaller compressed |
+| Compressed blocks kept in memory | A second full download costs almost no CPU or database reads | About 15 KB for each 500 balls, up to 48 MB for each match centre |
 | Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target of 95% within 40 s was **missed** on the live link on 26 Dec: 83.0% |
 | Replay runs only in the browser | One fan's replay can't affect another | The browser must load the older balls |
 | Six views in one page, no router | Switching is instant and loses nothing | Every view is rendered, even when hidden |

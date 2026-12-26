@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLimit } from '../src/server/limit.js';
 import { openPredictions } from '../src/server/predictions.js';
 import { BUCKETS, openOver, pointsFor } from '../src/shared/predictions.js';
-import type { Ball } from '../src/shared/types.js';
+import type { Ball, LeaderboardEntry } from '../src/shared/types.js';
 import { addFans, bowlNext, newTestPool, range, SCHEMA, wipe } from './helpers.js';
 import {
   app, bowlUntil, expectError, leaderboard, mine, nextOver, openApi, reach, read, send, stores,
@@ -290,6 +290,39 @@ describe('reading', () => {
     await add('Zoya', [10, 10, 10]);
     expect((await leaderboard()).map(({ rank, name, points }) => [rank, name, points])).toEqual([[1, 'Zoya', 30], [2, 'arjun', 30]]);
     expectError(await app.inject('/api/matches/other/leaderboard'), 404, 'not_found');
+  });
+
+  it('returns the top entries plus one fan, with their real rank', async () => {
+    const fans = await addFans(pool, ...range(1, 25).map((n) => `Fan ${String(n).padStart(2, '0')}`));
+    // Fans 1 to 18 have a rank each. The other 7 are tied for 19th, across the end of the top 20.
+    for (const [index, fan] of fans.entries()) {
+      const exact = Math.max(1, 19 - index);
+      await pool.query(
+        `INSERT INTO predictions (user_id, match_id, cycle_no, innings, over_no, bucket, status, points)
+         SELECT $1, 'demo', 1, 1, n, '0-5', 'scored', 10 FROM generate_series(1, $2::integer) AS n`,
+        [fan.id, exact],
+      );
+    }
+    const get = async (query = '') => (await app.inject(`/api/matches/demo/leaderboard${query}`)).json().leaderboard as LeaderboardEntry[];
+    const all = await get();
+    expect(all).toHaveLength(25);
+    expect(all.map(({ rank }) => rank)).toEqual([...range(1, 18), ...Array(7).fill(19)]);
+
+    expect(await get('?limit=20')).toEqual(all.slice(0, 20));
+    // In the tie, but after the 20th row.
+    expect(await get(`?limit=20&userId=${fans[24]!.id}`)).toEqual([...all.slice(0, 20), all[24]]);
+    expect(all[24]).toMatchObject({ rank: 19, userId: fans[24]!.id });
+    // Already among the first: not repeated.
+    for (const index of [0, 19]) expect(await get(`?limit=20&userId=${fans[index]!.id}`)).toEqual(all.slice(0, 20));
+    expect(await get(`?limit=3&userId=${fans[9]!.id}`)).toEqual([...all.slice(0, 3), all[9]]);
+    expect(await get('?limit=1000')).toEqual(all);
+    // Without a limit it stays complete.
+    expect(await get(`?userId=${fans[24]!.id}`)).toEqual(all);
+    const [newcomer] = await addFans(pool, 'No points');
+    expect(await get(`?limit=20&userId=${newcomer!.id}`)).toEqual(all.slice(0, 20));
+    for (const query of ['limit=0', 'limit=1001', 'limit=x', 'limit=5&limit=6', 'userId=x', 'userId=']) {
+      expectError(await app.inject(`/api/matches/demo/leaderboard?${query}`), 400, 'invalid_request');
+    }
   });
 
   it('shares one leaderboard read among requests that arrive together, but not after new points', async () => {

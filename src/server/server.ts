@@ -13,6 +13,7 @@ import {
 } from './commentary-worker.js';
 import type { AuthSettings } from './config.js';
 import { createHub } from './hub.js';
+import { openHistories, type HistoryOptions } from './history.js';
 import { createLimit } from './limit.js';
 import { openPredictions } from './predictions.js';
 import { openStores } from './store.js';
@@ -31,6 +32,8 @@ export interface ServerOptions
   /** Default: this computer only. */
   host?: string;
   intervalMs: number;
+  /** Tests may keep the compressed blocks sooner. */
+  history?: HistoryOptions;
 }
 
 export interface RunningServer {
@@ -41,10 +44,11 @@ export interface RunningServer {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
-  const { pool, auth, gemini, commentary, port, host = 'localhost', intervalMs, idleCheckMs, onTiming, ...appOptions } = options;
+  const { pool, auth, gemini, commentary, port, host = 'localhost', intervalMs, idleCheckMs, onTiming, history, ...appOptions } = options;
   const stores = await openStores(pool);
   // One limit for everything but the timers, so that the next ball never waits for a connection.
   const limit = createLimit();
+  const histories = openHistories(stores, limit, history);
   const accounts = await openAccounts(pool, auth.jwtSecret, limit);
   const predictions = openPredictions(pool, limit);
   const timers: Partial<Record<MatchId, Timer>> = {};
@@ -63,6 +67,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     chat: openChat(pool, limit, ai),
     ask: openAsk({ pool, limit, ai, rpd: gemini?.rpd ?? 0, onError: (error, message) => app.log.error({ err: error }, message) }),
     limit,
+    histories,
     onStarted: (id) => timers[id]?.wake(),
     onChat: (message) => hub.publishChat(message),
     ...appOptions,
@@ -105,7 +110,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       app.log.warn('GEMINI_RPD and COMMENTARY_MAX_BATCH are too small for a line on every ball, so the queue will grow.');
     }
     worker = startCommentaryWorker({
-      store: openCommentaryStore(pool, limit),
+      store: openCommentaryStore(pool, limit, (keys, isCertain) => {
+        for (const { matchId, seq } of keys) histories[matchId].changed([seq], isCertain);
+      }),
       gemini: limits && { ai, limits },
       settings: commentary,
       times: commentary.times,

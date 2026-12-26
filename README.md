@@ -21,7 +21,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | Feature | Status |
 |---|---|
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
-| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated) since 26 Dec, and live since that day: the match in progress carried on across the deployment, with no missing ball. Left: a compressed full history (SPEC 3.3) |
+| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated) since 26 Dec, and live since that day: the match in progress carried on across the deployment, with no missing ball. The [full history is compressed](#download-sizes) locally. Left: that on the live link, at full size |
 | Replay (SPEC 3.6) | **Done.** [How it works](#how-replay-works). Checked on the live link on 26 Dec 2026: a replay at 10x, both commentary labels, the live score and Back to Live |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
@@ -116,6 +116,12 @@ npm run trial:ask
 
 These scripts leave their accounts in the database, with addresses such as `check-…@example.com`, `load-…@example.com`, `predict-…@example.com`, `chat-…@example.com` and `ask-…@example.com`. Accounts that predicted stay on the leaderboard, as `Load 1` or `Predict check`.
 
+To measure full downloads, after `npm run build`. It fills its own schema in the test database, then removes it. 7 days of balls take under a minute. Add a number for more: 1,350,000 need about 3 minutes and 0.6 GB of disk:
+
+```powershell
+npm run test:history
+```
+
 ### Environment variables
 
 | Variable | Status | Purpose |
@@ -124,6 +130,7 @@ These scripts leave their accounts in the database, with addresses such as `chec
 | `DATABASE_CA_CERT` | For Supabase | The database's root certificate, as text |
 | `TEST_DATABASE_URL` | Required by `npm test` | A separate local database with `test` in its name |
 | `PORT` | Optional | Default 3000 |
+| `NODE_OPTIONS` | On Render, only if its start command isn't `npm start` | `--max-old-space-size=256`. Keeps memory under Render's 512 MB. `npm start` already sets it |
 | `BALL_INTERVAL_MS` | Optional | Time between balls. Default 2500; the server refuses to start above 3000 |
 | `LOG_BALL_TIMING` | Optional | `1` logs one line for each ball with the milliseconds spent on each step: starting `late`, getting a connection (`connect`), `begin`, `lock`, `write`, `commit`, `broadcast`, and `flush` (until the network has taken it for every client) |
 | `JWT_SECRET` | Required | Signs login tokens. At least 32 characters. Changing it logs everyone out |
@@ -146,12 +153,12 @@ These scripts leave their accounts in the database, with addresses such as `chec
 | `POST /api/matches/:id/simulate` `{seed,scenario}` | Admin only, body optional. 202 `{ status, matchId }`. Plays one match in `sandbox`; `demo` is always `already_running`. Scenarios: `standard`, `extras`, `all_out`, `tie` |
 | `POST /api/matches/:id/predictions` `{innings,over,bucket}` | Login needed. 201 with the prediction. Only the next over is open; otherwise 409 `over_not_open`, or 409 `prediction_exists` for a second pick |
 | `GET /api/matches/:id/predictions?matchStartSeq=` | Login needed. The caller's own, newest first: for the current match and the one before, or for the match starting at that `seq` |
-| `GET /api/matches/:id/leaderboard` | Every fan with a scored prediction, across all matches |
+| `GET /api/matches/:id/leaderboard?limit=&userId=` | Every fan with a scored prediction, across all matches. With `limit`, the top ones, plus that `userId`'s own row |
 | `POST /api/matches/:id/chat` `{text}` | Login needed. 201 with the message, 422 `message_blocked` for abuse, or 429 with `Retry-After` after 5 messages. Text has 1 to 300 characters |
 | `GET /api/matches/:id/chat` | The last 50 visible messages, oldest first |
 | `POST /api/matches/:id/ask` `{question}` | Login needed. 200 `{ answer, answerSource, refused, asOfSeq }`, also for a refusal, or 429 with `Retry-After` after 10 questions in a minute. A question has 1 to 300 characters |
 | `GET /api/matches` | `demo`, then `sandbox` |
-| `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
+| `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them. Without `limit`, responses above about 10 MB compressed are limited to 30 an hour for each address, then 429 with `Retry-After` |
 | `/ws?matchId=:id&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
 
 The WebSocket sends `ball` messages, and an `over_result` right after each over's last ball. An `over_result` has no `seq`, and goes only to clients that are already live. A `chat` message has no `seq` either, and goes to every open client. A `commentary` message has `seq`, `commentary` and `commentarySource`: it gives a line to that earlier ball, and says nothing about which ball comes next. The server ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
@@ -446,6 +453,39 @@ On 26 Dec 2026, a 60 s run with `test:chat`, `test:predict` and `test:auth` runn
 
 Balls received while catching up after a reconnect aren't timed. "Received after `emittedAt`" compares two clocks, so against a server on another computer it includes any difference between them. With fewer than 20 clients, half are cut off instead of 10.
 
+## Download sizes
+
+What the server sends, in bytes, before and after compression was added on 26 Dec 2026:
+
+| Response | Before | After | Times smaller |
+|---|---|---|---|
+| Full history, 241,920 balls (7 days) | 134,414,666 | 13,275,991 | 10.1 |
+| Current match, 154 balls | 70,618 | 3,962 | 17.8 |
+| Leaderboard for the page: 53 fans before, the top 20 after | 5,918 | 654 | 9.0 |
+| Chat, the page's first load | 4,587 | 652 | 7.0 |
+| JavaScript | 257,705 | 69,345 (gzip: 79,812) | 3.7 |
+| CSS | 7,425 | 2,026 (gzip: 2,364) | 3.7 |
+
+The first row was measured by `npm run test:history`, with commentary made of random words, which shrinks less than real lines. The next three are live responses, compressed here with the same code settings.
+
+**Visitors already got compressed responses before this**, because Cloudflare, in front of Render, compresses them. So the saving is between Render and Cloudflare. Whether Render counts bytes before or after that isn't known.
+
+**The history expected by 31 Jan, on this PC:** 1,350,000 balls, measured on 26 Dec 2026 while 50 clients followed a match with a ball every 0.5 s. Node's heap was limited to 256 MB, as in `npm start`.
+
+| Download | Size | Time | Slowest live ball | Server CPU | Highest memory so far |
+|---|---|---|---|---|---|
+| None | | | 9 ms | 0.08 s | 153 MB |
+| Two at once after a restart, gzip | 74.1 MB each | 18.8 s | 12 ms | 18.0 s | 331 MB |
+| Two at once, one started later, gzip | 74.1 MB each | 17.8 s | 10 ms | 17.5 s | 338 MB |
+| One without gzip | 750.9 MB | 20.2 s | 16 ms | 23.3 s | 338 MB |
+| 17 clients that stop reading | | | 14 ms | 5.3 s | 338 MB |
+
+- **The random words made this harder than real lines:** 55 bytes a ball compressed, not about 30. So the blocks didn't fit in the 48 MB that is kept, and every download had to make them again. Real ones should fit.
+- **What uses the memory,** in the server alone, at 337 MB: JavaScript heap 185 MB, of which only 42 MB is still in use after a collection; buffers 63 MB, mostly the kept blocks; other parts of Node 89 MB.
+- **The 415 MB measured first,** with 241,920 balls, didn't include the test's own clients either. In a repeat it came to 396 MB, of which about 250 MB was heap that Node hadn't collected, because nothing told it to hurry.
+- **A slow query was found this way.** At the end of each over the server read every ball ever stored, which held up the ball by 0.9 s at this size. It now reads only the current match's.
+- **None of this has been run on Render,** which has 0.1 CPU: 18 s of CPU would take about 3 minutes there, or more if that CPU is slower.
+
 ## Visitor addresses
 
 The login limit needs the visitor's real address. Checked on 25 Dec 2026:
@@ -496,7 +536,7 @@ In this build:
 - An earlier match's replay doesn't show the venue, because balls don't carry it. The teams are listed in batting order.
 - Replay has no button for the next match, only for the one before and the current one.
 - The scorecard shows only the current match, so a finished one disappears when the next begins. Its balls can still be seen in Replay.
-- Clients catching up each read history from the database. The shared history blocks in SPEC 3.5 aren't built.
+- Clients catching up over the WebSocket each read history from the database, uncompressed. The compressed blocks serve only `GET .../balls`.
 - Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.
 - The word list can't know every insult or spelling. Words that also have an ordinary meaning, such as "kutta" (a dog), are left to Gemini, so they pass when it can't answer. All swear words on the list are blocked, even in friendly use.
 - Emails and phone numbers are replaced before text goes to Gemini, but unusual ways of writing them can be missed. The page asks fans not to share any.
@@ -508,13 +548,15 @@ In this build:
 - Ask the match refuses some fair questions, such as "runs in the last over", because the over needs a number, and names not written in Latin letters. Without Gemini it refuses more, because it needs to know every word.
 - While a deployment runs two servers, both could give two balls of one match the same wording.
 - The chat limit is kept in memory, so a restart clears it. The page shows only the last 50 messages after a reconnect that missed more.
-- The leaderboard lists every fan with a scored prediction, with no limit or pages.
+- The page shows the top 20 of the leaderboard and the fan's own row. Without `limit`, the endpoint still returns everyone.
 - The `sandbox` match can be followed only through the API and WebSocket. It has no page, and starting it has no button.
 - Changing `ADMIN_EMAIL` creates another admin. The old one stays an admin until it is changed in the database.
 - Logging out only forgets the token in that browser. A copied token works until it expires, up to 7 days, or until `JWT_SECRET` changes.
 - The name and role on the page come from the last login. The server always checks the real role.
 - Sign-ups aren't limited, and the login limit starts again when the server restarts.
-- The full ball history is sent in blocks but isn't compressed or rate-limited yet.
+- Only downloads from the first ball share the compressed blocks. Any other `since` is compressed again for each request, though large ones count towards the same limit.
+- For the first 3 minutes after a restart, no block is kept, so each full download reads the whole history from the database.
+- If the database is ever restored while the server runs, restart the server. It could otherwise still send blocks from before.
 
 The project uses only free services, so some requirements can't be guaranteed. SPEC section 1 has the full list. Storage (locally) and live delivery have been measured so far (above).
 

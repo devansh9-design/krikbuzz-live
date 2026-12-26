@@ -163,6 +163,7 @@ Paths, methods and request fields are [O]. Access rules are [Y], except admin-on
 |---|---|---|---|
 | `GET /api/matches/:id/chat` | Public | 200 `{ "messages": [ChatMessage] }`, last 50, oldest first | A refresh would lose the conversation |
 | `GET /api/matches/:id/predictions` | Logged in | 200 `{ currentMatchStartSeq, predictions: [Prediction] }`, the caller's own, newest first | A refresh would lose them |
+| `limit` (1 to 1,000) and `userId` on `GET .../leaderboard` | Public | The top entries, plus that fan's own row if it is further down. Without `limit`, everyone | The page needs only the top 20 and the fan |
 | `limit` on `GET .../balls` (1 to 1,000) | Public | At most that many balls | Replay loads old matches in pieces. Without it, everything is returned |
 
 **Which match a prediction belongs to.** Each match is identified by its `matchStartSeq`, the `seq` of its first ball. It is already public, never repeats, and appears on every `Prediction`.
@@ -178,13 +179,16 @@ Paths, methods and request fields are [O]. Access rules are [Y], except admin-on
 
 **Serving the full history [E].** By 31 Jan the full history is estimated at 545 to 683 MB of JSON, so it is compressed in reusable pieces:
 
-- Balls are grouped into blocks of 500. A full block is compressed the first time it is requested, then kept in memory and reused. If a commentary line in it changes, only that block is dropped, and it is compressed again when next requested.
+- Balls are grouped into blocks of 500. A full block is compressed the first time it is requested, then kept in memory and reused. If a commentary line in it changes, only that block is dropped, and it is compressed again when next requested. At most 48 MB of blocks are kept for each match centre; beyond that, the least recently used are dropped.
 - A response with no `limit` and `since` of 0 or missing joins those blocks into **one valid gzip stream**, with a single header and checksum. Separate gzip files placed end to end aren't used, because some clients may read only the first. Newer balls are compressed on request. A client that doesn't accept gzip gets the same data uncompressed, sent in blocks.
 - Nothing is rebuilt at startup, because reading the whole history after every restart could use over 300 MB of a remote database's bandwidth. The first full download after a restart is therefore slower. Live balls always come first.
-- There is no download limit until a full download passes about 10 MB compressed, roughly 5 days of play. After that, responses of that size are limited to 30 an hour per IP address, then 429. Until then, 50 test clients behind one address can all download everything. This reduces the bandwidth risk but doesn't remove it.
+- There is no download limit until a response without `limit` passes about 10 MB compressed, whatever its `since`. The size is estimated from the number of balls, at the 30 bytes a ball measured on the live match on 26 Dec, so that is 333,333 balls, or about 9.6 days of play. After that, responses of that size are limited to 30 an hour per IP address, then 429. Until then, 50 test clients behind one address can all download everything. This reduces the bandwidth risk but doesn't remove it.
 - These blocks serve REST only. WebSocket `since=0` sends separate messages and doesn't benefit from them (3.5).
 
-**Status: Not run.** Performance and correctness are tested once this is built, then the design is adjusted to the results. See "Evidence required" in section 8.
+- For the first 3 minutes after startup, blocks aren't kept, because another server may still be adding lines during a deployment.
+- Other JSON responses over 1 KB are compressed one by one. The built JS and CSS files are compressed once, by the build.
+
+**Status: built, and measured on this PC only** (26 Dec). On Render at full size it is **Not run**. See "Evidence required" in section 8.
 
 **Errors** always look like this:
 
@@ -307,7 +311,7 @@ The app waits 1, 2, 5, then 10 s between reconnect attempts. The server pings ev
 | 7 days, 241,920 balls | 98 to 122 MB | 4.9 to 6.1 GB |
 | To 31 Jan, about 1.35 million balls | 545 to 683 MB | 27 to 34 GB |
 
-**Bandwidth conflict.** Render's free allowance is 5 GB a month. Without compression, 50 clients asking for `since=0` once would use all of it after about 6 to 7 days of history, and the service would be suspended for the rest of the month. The database therefore starts fresh just before submission, and WebSocket compression is measured on 24 Dec. It is used only if live balls still arrive within 1 s [E]. Neither step removes the conflict.
+**Bandwidth conflict.** Render's free allowance is 5 GB a month. Without compression, 50 clients asking for `since=0` once would use all of it after about 6 to 7 days of history, and the service would be suspended for the rest of the month. The database therefore starts fresh just before submission, and WebSocket compression stays **off** [E], and wasn't measured: `ws` would compress every message again for each client, on a server with 0.1 CPU, and a single ball is too small to shrink much. Neither step removes the conflict.
 
 An earlier throwaway test took 1.4 s to send 1 day to 50 clients, and 21 s to send 7 days. Other fans' live messages were delayed by at most 0.64 s. It used smaller 376-byte messages on a developer PC, with no database or internet link, so these are **not results for the deployed system**, which has 0.1 CPU.
 
@@ -846,8 +850,8 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 
 | Claim | Before implementation (not validation) | Passes when | Status |
 |---|---|---|---|
-| Compressed full history works on Render | Throwaway local prototype only | On the deployed service with 241,920 test balls: every ball arrives once and in order; meanwhile 50 clients still get live balls within 1 s; memory stays under 512 MB; the first full download after a restart is timed, and a real browser and Node both read the whole response | **Not run** |
-| Late commentary reaches clients after its block was compressed | Throwaway local prototype only | Lines are added to the first, a middle and the newest block, including during a download. The next full download contains each line on the right ball, with no ball missing or repeated. Connected clients get one `commentary` message per line, and a client that was offline gets the line after reconnecting | **Not run** |
+| Compressed full history works on Render | Throwaway local prototype only | On the deployed service with 241,920 test balls: every ball arrives once and in order; meanwhile 50 clients still get live balls within 1 s; memory stays under 512 MB; the first full download after a restart is timed, and a real browser and Node both read the whole response | **Not run** on Render. On this PC on 26 Dec, with 241,920 balls: 134.4 MB became 13.3 MB; the first download took 3.3 s, and later ones 0.04 s; live balls reached 50 clients within 121 ms; Node and Edge read it all. With 1,350,000 balls and two downloads at once: 750.8 MB became 74.1 MB in 18.8 s, live balls arrived within 16 ms, and memory peaked at 338 MB with Node's heap limited to 256 MB |
+| Late commentary reaches clients after its block was compressed | Throwaway local prototype only | Lines are added to the first, a middle and the newest block, including during a download. The next full download contains each line on the right ball, with no ball missing or repeated. Connected clients get one `commentary` message per line, and a client that was offline gets the line after reconnecting | **Download part passed** on this PC on 26 Dec: lines added to the first, a middle and the newest block, also during a download, were on the right balls in the next one, with none missing or repeated. **Not run** on Render |
 | Bandwidth stays under 5 GB a month | None | Usage is measured over at least an hour with no visitors and an hour with 10, from Render's usage page. The monthly projection, plus 20 full downloads, is under 5 GB. The same test includes traffic to and from Supabase | **Not run** |
 | Slow moderation can't let a sixth message through | Throwaway simulation of the rule only | Bursts of six, sent together and one after another, with moderation delays of 0, 1 and 1.9 s, a timeout and an AI error. Every response takes under 2.5 s. The sixth always gets 429 and reaches nobody, the first five are handled normally, and sending works again after `Retry-After`. Repeated on the live link | **Not run** |
 | Commentary batch size | Trial on 26 Dec, from a home computer | 20 batches in a row of the chosen size finish within 90 s with every line present | **Passed** for 500 on 26 Dec: 20 of 20, slowest 28.1 s, no line missing. 1,000 failed: one batch of 20 got HTTP 503 twice, and three took over 45 s. Not yet repeated from Render |

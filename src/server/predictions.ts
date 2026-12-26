@@ -154,15 +154,15 @@ export interface OverKey {
 
 /** Every run in an over so far, extras included. Null if it has no ball. */
 export async function runsInOver(db: Queryable, key: OverKey): Promise<number | null> {
-  // `balls` is indexed by seq, so its range is limited to this match's.
+  // `balls` is indexed by seq, so its range is limited to this match's. Both ends must be values
+  // and not joined columns: PostgreSQL then used only one of them, and read every ball ever
+  // stored. With 1.35 million, that held up the ball by 0.9 s.
   const { rows } = await db.query(
-    `SELECT sum(b.runs)::integer AS runs
-     FROM match_cycles c
-     LEFT JOIN match_cycles following
-       ON following.match_id = c.match_id AND following.cycle_no = c.cycle_no + 1
-     JOIN balls b ON b.match_id = c.match_id AND b.seq >= c.first_seq
-       AND b.seq < coalesce(following.first_seq, 9223372036854775807)
-     WHERE c.match_id = $1 AND c.cycle_no = $2 AND b.innings = $3 AND b.over_no = $4`,
+    `SELECT sum(runs)::integer AS runs FROM balls
+     WHERE match_id = $1 AND innings = $3 AND over_no = $4
+       AND seq >= (SELECT first_seq FROM match_cycles WHERE match_id = $1 AND cycle_no = $2)
+       AND seq < coalesce(
+         (SELECT first_seq FROM match_cycles WHERE match_id = $1 AND cycle_no = $2 + 1), 9223372036854775807)`,
     [key.matchId, key.cycleNo, key.innings, key.over],
   );
   return rows[0].runs;

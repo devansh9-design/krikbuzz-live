@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import WebSocket from 'ws';
 import type { AddressInfo } from 'node:net';
-import { buildApp } from '../src/server/app.js';
+import { buildApp, type AppOptions } from '../src/server/app.js';
 import { testDatabaseUrl } from '../src/server/config.js';
 import { createPool } from '../src/server/db.js';
 import type { Accounts } from '../src/server/accounts.js';
@@ -133,11 +133,12 @@ export const openNow = async (port: number) => {
 };
 
 /** The API and hub without a timer, so a test decides when each ball is published. */
-export async function startHub(store: MatchStore, options: Partial<HubOptions> = {}) {
+export async function startHub(store: MatchStore, options: Partial<HubOptions> = {}, appOptions: Partial<AppOptions> = {}) {
   const stores = { demo: store, sandbox: store };
   // These tests don't log in, predict or chat.
   const app = buildApp({
     stores, accounts: {} as Accounts, predictions: {} as Predictions, chat: {} as Chat, ask: {} as Ask,
+    ...appOptions,
   });
   const errors: unknown[] = [];
   const hub = createHub({ stores, onError: (error) => errors.push(error), ...options });

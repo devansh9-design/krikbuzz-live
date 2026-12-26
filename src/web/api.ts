@@ -87,8 +87,10 @@ export const savePrediction = (origin: string, id: string, pick: OpenOver & { bu
 export const getPredictions = (origin: string, id: string) =>
   request<PredictionsResponse>(origin, `/api/matches/${id}/predictions`, { withLogin: true });
 
-export async function getLeaderboard(origin: string, id: string): Promise<LeaderboardEntry[]> {
-  return (await request<LeaderboardResponse>(origin, `/api/matches/${id}/leaderboard`)).leaderboard;
+/** The top 20, and this fan's own row if it is further down. */
+export async function getLeaderboard(origin: string, id: string, userId: string | null): Promise<LeaderboardEntry[]> {
+  const own = userId === null ? '' : `&userId=${userId}`;
+  return (await request<LeaderboardResponse>(origin, `/api/matches/${id}/leaderboard?limit=20${own}`)).leaderboard;
 }
 
 export const sendChat = (origin: string, id: string, text: string) =>

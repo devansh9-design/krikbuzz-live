@@ -1,4 +1,6 @@
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 const LOAD = ['tests/prediction-load.test.ts'];
@@ -12,16 +14,31 @@ const PREDICTIONS = ['predictions', 'scoring', 'results', 'over-results', 'predi
   (name) => `tests/${name}.test.ts`,
 );
 /** Opens a real browser, which needs much of the computer. */
-const INTERFACE = ['tests/interface.test.ts'];
+const INTERFACE = ['tests/interface.test.ts', 'tests/history.test.ts'];
 /** One part of the tests. Parts run one after another, and the files of each part together. */
 const part = (name: string, groupOrder: number, include: string[], exclude: string[] = []) => ({
   extends: true as const,
   test: { name, include, exclude, sequence: { groupOrder } },
 });
 
+/** Puts a .gz and a .br copy next to each built JS and CSS file, so the server never compresses them. */
+const compressedCopies = (): Plugin => ({
+  name: 'compressed-copies',
+  enforce: 'post',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    for (const [fileName, file] of Object.entries(bundle)) {
+      if (!/\.(js|css)$/.test(fileName)) continue;
+      const source = file.type === 'chunk' ? file.code : file.source;
+      this.emitFile({ type: 'asset', fileName: `${fileName}.gz`, source: gzipSync(source, { level: 9 }) });
+      this.emitFile({ type: 'asset', fileName: `${fileName}.br`, source: brotliCompressSync(source) });
+    }
+  },
+});
+
 export default defineConfig({
   root: 'src/web',
-  plugins: [react()],
+  plugins: [react(), compressedCopies()],
   build: { outDir: '../../dist/web', emptyOutDir: true },
   // Each test process uses its own database schema, so the files can run at the same time.
   test: {

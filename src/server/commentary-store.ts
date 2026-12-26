@@ -59,7 +59,13 @@ const keyArrays = (keys: readonly BallKey[]) => [keys.map((key) => key.matchId),
 const toKey = (row: pg.QueryResultRow): BallKey => ({ matchId: row.match_id, seq: toNumber(row.seq) });
 const toLine = (row: pg.QueryResultRow): Line => ({ ...toKey(row), line: row.commentary });
 
-export function openCommentaryStore(pool: pg.Pool, limit: Limit): CommentaryStore {
+/**
+ * `onChanged` is told about every line that was saved, before anyone else is. `isCertain` is false
+ * if saving failed, because the database may have saved it anyway.
+ */
+export function openCommentaryStore(
+  pool: pg.Pool, limit: Limit, onChanged?: (keys: readonly BallKey[], isCertain: boolean) => void,
+): CommentaryStore {
   const query = async (text: string, values: unknown[]) => (await limit(() => pool.query(text, values))).rows;
 
   const saveLines = async (lines: readonly Line[], source: 'ai' | 'fallback', onlyIf: string) => {
@@ -71,8 +77,13 @@ export function openCommentaryStore(pool: pg.Pool, limit: Limit): CommentaryStor
        WHERE b.match_id = k.match_id AND b.seq = k.seq AND ${onlyIf}
        RETURNING b.match_id, b.seq, b.commentary`,
       [...keyArrays(lines), lines.map(({ line }) => line)],
-    );
-    return rows.map(toLine);
+    ).catch((error: unknown) => {
+      onChanged?.(lines, false);
+      throw error;
+    });
+    const saved = rows.map(toLine);
+    onChanged?.(saved, true);
+    return saved;
   };
 
   return {

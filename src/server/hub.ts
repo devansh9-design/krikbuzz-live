@@ -85,7 +85,9 @@ export interface HubOptions {
 export function createHub({
   stores, onError, limit: readHistory = createLimit(), onWatching, pingMs = PING_MS,
 }: HubOptions): Hub {
-  const server = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES });
+  // No compression, on purpose: ws would compress each ball again for every client, on a server
+  // with 0.1 CPU, and a ball alone is too small to shrink much (SPEC 3.5).
+  const server = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES, perMessageDeflate: false });
   const clients = new Set<Client>();
   let closing = false;
 

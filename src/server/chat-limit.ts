@@ -5,6 +5,8 @@ interface Rule {
 const CHAT: Rule = { most: 5, windowMs: 10_000 };
 /** Questions to "Ask the match" (SPEC 3.11). */
 export const ASK: Rule = { most: 10, windowMs: 60_000 };
+/** Large full downloads of the history, for each address (SPEC 3.3). */
+export const DOWNLOADS: Rule = { most: 30, windowMs: 60 * 60_000 };
 /** How long a response may take, for telling a fan when to try again before it is sent. */
 const LONGEST_RESPONSE_MS = 3_000;
 const CLEAR_EVERY_MS = 60_000;

@@ -5,7 +5,7 @@ import type { LeaderboardEntry, Prediction, PredictionsResponse } from '../share
 import { getLeaderboard, getPredictions } from './api.js';
 import { RETRY_DELAYS_MS } from './feed.js';
 import { createLoader } from './loader.js';
-import { getToken, subscribe } from './session.js';
+import { getToken, getUserId, subscribe } from './session.js';
 
 /** After an over, every open page reloads. Spreading that out keeps the server free for balls. */
 const SPREAD_MS = 1000;
@@ -55,7 +55,7 @@ export function startResults(options: ResultsOptions): Results {
 
   const leaderboard = createLoader(
     retryDelaysMs,
-    () => getLeaderboard(origin, matchId),
+    () => getLeaderboard(origin, matchId, getUserId()),
     (entries) => show({ leaderboard: entries, leaderboardError: null }),
     (leaderboardError) => show({ leaderboardError }),
   );
@@ -80,7 +80,8 @@ export function startResults(options: ResultsOptions): Results {
     // Another fan's predictions must never stay on screen.
     mine.cancel();
     show({ mine: null, mineError: null });
-    if (token) reload();
+    // The leaderboard has the fan's own row, so it changes with the login too.
+    reload();
   });
 
   reload();

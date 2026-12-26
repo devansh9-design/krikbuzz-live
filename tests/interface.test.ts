@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AxeResults } from 'axe-core';
-import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import type { Browser, BrowserContextOptions, Page } from 'playwright-core';
 import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { openStore } from '../src/server/store.js';
@@ -14,6 +14,7 @@ import type { RunningServer } from '../src/server/server.js';
 import { scorecardOf } from '../src/shared/scorecard.js';
 import type { Match, MatchesResponse } from '../src/shared/types.js';
 import { VIEWS, type ViewId } from '../src/web/views.js';
+import { openBrowser } from './browser.js';
 import { addFans, ballsOverRest, bowlNext, newTestPool, startTestServer, wipe, type Fan } from './helpers.js';
 
 const pool = newTestPool();
@@ -27,14 +28,6 @@ let server: RunningServer;
 let fan: Fan;
 
 const start = (port = 0) => startTestServer({ pool, webRoot, port, intervalMs: 2500 });
-
-async function openBrowser(): Promise<Browser> {
-  for (const channel of ['msedge', 'chrome']) {
-    const found = await chromium.launch({ channel }).catch(() => null);
-    if (found) return found;
-  }
-  throw new Error('These tests need Microsoft Edge or Google Chrome on this computer.');
-}
 
 beforeAll(async () => {
   webRoot = await mkdtemp(join(tmpdir(), 'krikbuzz-web-'));
@@ -323,7 +316,7 @@ it('retries the chat and the leaderboard by themselves', async () => {
   const context = await browser.newContext({ viewport: PHONE });
   const page = await context.newPage();
   let isBroken = true;
-  await page.route(/\/(chat|leaderboard)$/, (route) => (isBroken ? route.abort() : route.continue()));
+  await page.route(/\/(chat|leaderboard)(\?|$)/, (route) => (isBroken ? route.abort() : route.continue()));
   await page.goto(`http://localhost:${server.port}/#chat`);
   await view(page, 'chat').getByRole('alert').waitFor();
   await go(page, 'predict');

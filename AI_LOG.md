@@ -1109,3 +1109,78 @@ The new tests need Edge or Chrome installed, and add two developer-only packages
 **Missing, for you to decide**
 - A finished match's scorecard disappears as soon as the next match starts. You can still watch that match in Replay, but without a scorecard.
 - A new batter appears on the scorecard only from their first ball at the crease, because the balls don't say who is coming in.
+
+## 26 Dec 2026, mobile interface: live check
+
+**Prompt**
+
+````text
+Run the full test suite once more, since those two tests were changed after the last full run. If everything passes, commit as "Feature 10A: Phone layout and scorecard" and push. If anything fails, stop and tell me. When Render serves the new version, open all six views once on the live link, check that balls keep arriving, then close the page. Report in a few lines.
+````
+
+**Response**
+
+The new phone layout is live. All 977 tests passed in one full run, so I pushed it as `bfa850a`, and Render was serving it 39 s later.
+
+- **Six views:** each one opened at phone width (360 px), logged out, with the score showing and no errors.
+- **Balls:** they kept arriving on a single connection while I switched views. 10 came in, `seq` 21230 to 21239, with none missing, and the score went from 57/3 to 77/3.
+- **Page:** closed afterwards.
+
+M7 stays "In progress" until you've checked it on a real phone. I added this exchange to AI_LOG after the push, so that edit isn't committed.
+
+## 26 Dec 2026, compressed downloads
+
+**Prompt**
+
+````text
+Read SPEC.md 3.3 ("Serving the full history") and section 8 ("Evidence required"), then the balls endpoint in src/server/app.ts, hub.ts and commentary-store.ts. SPEC.md is the source of truth.
+
+Do only this: make large downloads much smaller without changing what they contain or delaying a live ball.
+
+1. GET .../balls with no limit and since missing or 0: compressed blocks of 500 balls, kept in memory and joined into ONE valid gzip stream, exactly as in SPEC. Compress without blocking live balls. A client that doesn't accept gzip gets the same data uncompressed.
+2. When a ball's commentary changes, drop only its block. A second server can change lines during a deployment, so don't keep blocks for the first 3 minutes after startup.
+3. Rate limit as in SPEC: only full downloads above about 10 MB compressed, 30 an hour per IP address, then 429 with Retry-After.
+4. If a client disconnects or reads slowly, stop or wait. Never build the whole response in memory for one client.
+5. Leaderboard: the default response stays complete, because outside tests may use it. Add optional ?limit= and ?userId=, returning the top entries plus that fan's own row. The page asks for the top 20 plus the user.
+6. Compress other JSON responses over 1 KB, and the built JS and CSS files. Leave WebSocket compression off and record why: the server has 0.1 CPU.
+
+DO NOT change the WebSocket, ball format, simulator or page design. If something seems missing, tell me.
+
+TESTS
+- Compressed and uncompressed responses contain the same balls, in order, once each, and match the WebSocket's since=0. Check with Node and a real browser.
+- Lines added to the first, a middle and the newest block, also during a download, appear correctly in the next one.
+- With 241,920 balls locally: size, time, peak memory (under 512 MB), and 50 live clients still get each ball within 1 s during a download.
+- The rate limit, slow and disconnected clients, and leaderboard with and without limit, including ties and a user outside the top 20.
+
+FINISH: full tests and the build. Give a before/after table of sizes. In SPEC section 8, mark only what was really measured, and keep the Render-at-full-size check "Not run". Update README, ARCHITECTURE and AI_LOG. Don't commit or push. Short summary only.
+````
+
+**Response**
+
+A full download of 7 days of balls is now about 10 times smaller, with the same contents. All 1,005 tests and the build pass. Nothing is committed or live.
+
+| Response | Before (bytes) | After (bytes) |
+|---|---|---|
+| Full history, 241,920 balls | 134,414,666 | 13,275,991 |
+| Current match, 154 balls | 70,618 | 3,962 |
+| Leaderboard on the page (53 fans before, top 20 after) | 5,918 | 654 |
+| Chat history | 4,587 | 652 |
+| JavaScript | 257,705 | 69,345 |
+| CSS | 7,425 | 2,026 |
+
+**With 241,920 balls on this PC**
+- **Time:** the first download after a restart took 3.3 s, and later ones 0.04 s.
+- **Live balls:** all 50 clients got every ball within 121 ms, including during downloads.
+- **Memory:** it peaked at 415 MB, so there is under 100 MB to spare on Render's 512 MB.
+
+The Render check at full size stays "Not run". The first download used 2.8 s of CPU here, so expect about 30 s or more on Render's 0.1 CPU.
+
+**Worth knowing**
+- **Smaller saving than it looks:** Cloudflare, in front of Render, already compressed these responses for visitors. I don't know whether Render counts bandwidth before or after that, so check its usage page after deploying.
+- **Way around the limit:** SPEC limits only `since=0`, so `since=1` still returns nearly everything with no limit.
+- **After a restart:** the first large download may not count towards the 30, because its size isn't known yet. For the first 3 minutes, each full download also reads the whole history from the database again.
+- **After a database restore:** restart the server, or it could still send old blocks.
+
+`npm run test:history` repeats the large measurement in under a minute.
+
+Should I apply the same 30-an-hour limit to `since=1` and other very large downloads?
