@@ -10,6 +10,9 @@ dist/
 .env.*
 !.env.example
 
+# What npm run backup saves: emails, password hashes and match seeds
+backups/
+
 # What npm run trial:commentary saves
 trial-output/
 

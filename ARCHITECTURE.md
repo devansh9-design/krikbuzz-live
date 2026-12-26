@@ -218,6 +218,17 @@ erDiagram
 
 A **match cycle** is one complete T20 match inside the permanent `demo` match centre. It is internal and never appears in the API. All columns, constraints and indexes are in SPEC section 4.
 
+## How backups work
+
+`src/backup/` makes our own backups, because the free database plan can't be relied on for them.
+
+- **One moment, read-only:** a backup reads everything in one read-only transaction, so PostgreSQL itself refuses any change, and all tables fit together.
+- **Only what is new:** balls never change except for their line. So a backup starts after the last ball of the one before, or at the oldest ball that was still waiting for a line then. The six small tables are saved in full each time.
+- **It counts only once checked:** the file is read back and its rows are compared with the database's. Its manifest, with a checksum, is written last. A backup without one is ignored, so the next one covers the same balls.
+- **Restoring** checks every checksum, and that no balls are missing between files, before it touches a database. It then loads all balls in order, newer rows replacing older ones, and the small tables from the newest file.
+- **Comparing** uses hashes made inside each database, so the balls aren't downloaded. The live match has moved on, so predictions, chat checks and lines that were still open may since have been settled, but nothing else may differ.
+- **Seeds** don't fit in a JavaScript number, so rows are passed on as PostgreSQL wrote them.
+
 ## Trade-offs
 
 | Choice | Benefit | Cost |

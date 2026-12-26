@@ -157,6 +157,41 @@ A free web service in Singapore, with these settings:
 - **Health check path:** `/api/health`.
 - **Environment variables:** the required ones above, `DATABASE_CA_CERT` for Supabase, and the `GEMINI_` ones for AI. Render sets `PORT` itself.
 
+### Backup and restore
+
+Run these on your own computer, once a day and before each deployment:
+
+```powershell
+npm run backup
+```
+
+It reads the live database, never changes it, and saves to `backups/`. The first backup has everything. Each later one has only the new balls, those that were still waiting for an AI line, and the small tables. `npm run backup -- --full` starts again with everything.
+
+```powershell
+npm run restore
+```
+
+It checks every file, then loads them into a local database, `krikbuzz_restore`, on the server of `TEST_DATABASE_URL`. **Each restore replaces that database.** It can't restore anywhere else.
+
+```powershell
+npm run compare
+```
+
+It compares the restored copy with the live database as it was at the last backup. It checks every ball, the score, the leaderboard and all other rows.
+
+- **Setup:** create `.env.backup` with one line, `BACKUP_DATABASE_URL=` and the live database's address. For Supabase, use the session pooler, and save its root certificate as `supabase-ca.crt`.
+- **Keep `backups/` private.** It has emails, password hashes and match seeds. Git ignores it, `.env.backup` and the certificate, and the commands never print addresses, passwords or rows.
+- **If the live database is ever lost:** `npm run restore -- --after-loss` also makes the copy ready to take over. It starts a new match, with `seq` well beyond any ball already sent. Moving that copy to a new live database is a manual step that hasn't been rehearsed.
+
+**Rehearsed on 26 Dec 2026** with two real backups of the live database:
+
+| Step | Result | Time |
+|---|---|---|
+| Backup 1, everything | 23,801 `demo` balls, 245 `sandbox` balls, 0.62 MB | 8.7 s |
+| Backup 2, five minutes later | 723 balls, 614 of them exported again because they had no AI line yet, 0.04 MB | 4.0 s |
+| Restore both | 23,910 `demo` balls, up to `seq` 23910 | 5.6 s |
+| Compare | **Passed:** all 18 checks, including the last score (137/4 after 75 legal balls) and the points of all 54 fans | 5.4 s |
+
 ### API so far
 
 | Endpoint | Returns |

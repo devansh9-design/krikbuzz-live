@@ -43,8 +43,8 @@ export interface DatabaseSettings {
 }
 
 /** Any database on another computer is reached over TLS, and its certificate is always checked. */
-export function databaseSettings(env: NodeJS.ProcessEnv = process.env): DatabaseSettings {
-  const { url, isLocal } = parseDatabase('DATABASE_URL', env.DATABASE_URL);
+export function databaseSettings(env: NodeJS.ProcessEnv = process.env, variable = 'DATABASE_URL'): DatabaseSettings {
+  const { url, isLocal } = parseDatabase(variable, env[variable]);
   if (isLocal) return { url, ssl: false };
   if (!env.DATABASE_CA_CERT) return { url, ssl: { rejectUnauthorized: true } };
   // Some places that store variables keep line breaks as the two characters \n.
@@ -152,6 +152,19 @@ export function commentarySettings(hasKey: boolean, env: NodeJS.ProcessEnv = pro
     watchedGapMs: read('COMMENTARY_WATCHED_GAP_MS', DAY_MS, 30_000),
     idleGapMs: read('COMMENTARY_IDLE_GAP_MS', DAY_MS, 1_200_000),
   };
+}
+
+/**
+ * Where a backup is restored: always `krikbuzz_restore`, on the same local PostgreSQL as the
+ * tests. So no setting can point a restore at the live database.
+ */
+export function restoreDatabaseUrls(env: NodeJS.ProcessEnv = process.env): { server: string; target: string; name: string } {
+  const server = testDatabaseUrl(env);
+  const name = 'krikbuzz_restore';
+  if (parseDatabase('DATABASE_URL', env.DATABASE_URL).name === name) throw new ConfigError(`DATABASE_URL must not name ${name}: each restore replaces it.`);
+  const target = new URL(server);
+  target.pathname = `/${name}`;
+  return { server, target: target.href, name };
 }
 
 /** Tests delete everything in this database, so it must be clearly marked and separate. */
