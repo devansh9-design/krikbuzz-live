@@ -23,8 +23,13 @@ const run = (port: number, clients: number, seconds: number, ...more: string[]) 
 it('passes on the real server', async () => {
   const server = await startTestServer({ pool, port: 0, intervalMs: 50 });
   try {
-    const { code, output } = await run(server.port, 20, 6, '--signups', '10');
+    const { code, output } = await run(server.port, 20, 6, '--signups', '10', '--predictions');
     expect(output).toContain('PASS');
+    expect(output).toMatch(/Over results received +[1-9]/);
+    expect(output).toMatch(/sent together +10: \d+ accepted, \d+ refused as too late, 0 failed\n/);
+    const [, right, accepted] = /scored correctly +(\d+) of (\d+) \(innings/.exec(output)!;
+    expect(Number(accepted)).toBeGreaterThan(0);
+    expect(right).toBe(accepted);
     expect(output).toMatch(/Accounts created together +10 of 10/);
     expect((await pool.query(`SELECT count(*)::int AS n FROM users WHERE role = 'fan'`)).rows[0].n).toBe(10);
     expect(output).toMatch(/dropped and reconnected 10\n/);

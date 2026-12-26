@@ -1,5 +1,7 @@
 // Shared by the server, the web app and the tests. Field meanings: SPEC 3.4.
 
+import type { Bucket } from './predictions.js';
+
 export type ExtrasType = 'wide' | 'no_ball' | 'bye' | 'leg_bye';
 export type DismissalKind = 'bowled' | 'caught' | 'lbw' | 'run_out' | 'stumped';
 
@@ -91,6 +93,52 @@ export interface MatchesResponse {
 
 export interface BallsResponse {
   balls: Ball[];
+}
+
+export interface Prediction {
+  id: string;
+  matchId: MatchId;
+  /** The seq of the match's first ball, which identifies the match. */
+  matchStartSeq: number;
+  innings: 1 | 2;
+  over: number;
+  bucket: Bucket;
+  /** "void" if the innings ended before the over began. */
+  status: 'pending' | 'scored' | 'void';
+  /** Null while pending. */
+  points: number | null;
+  createdAt: string;
+}
+
+export interface PredictionsResponse {
+  currentMatchStartSeq: number;
+  /** The caller's own, newest first. */
+  predictions: Prediction[];
+}
+
+export interface LeaderboardEntry {
+  /** Full ties share a rank: 1, 1, 3. */
+  rank: number;
+  userId: string;
+  name: string;
+  points: number;
+  /** Exact predictions only. */
+  correctPredictions: number;
+}
+
+export interface LeaderboardResponse {
+  matchId: MatchId;
+  leaderboard: LeaderboardEntry[];
+}
+
+/** Sent over the WebSocket right after an over's last ball. It has no seq. */
+export interface OverResult {
+  type: 'over_result';
+  innings: 1 | 2;
+  over: number;
+  /** Every run in the over, extras included. */
+  runs: number;
+  bucket: Bucket;
 }
 
 export interface ErrorResponse {

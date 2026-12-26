@@ -97,4 +97,27 @@ CREATE TABLE users (
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 `;
 
-export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS];
+// Scoring changes only `status` and `points`. Neither is in an index, so scoring an over inside
+// the ball transaction has no index entries to write.
+const PREDICTIONS = `
+CREATE TABLE predictions (
+  id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid        NOT NULL REFERENCES users (id),
+  match_id   text        NOT NULL,
+  cycle_no   integer     NOT NULL,
+  innings    smallint    NOT NULL CHECK (innings IN (1, 2)),
+  over_no    smallint    NOT NULL CHECK (over_no BETWEEN 1 AND 20),
+  bucket     text        NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
+  status     text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scored', 'void')),
+  points     smallint    CHECK (points IN (0, 3, 10)),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, match_id, cycle_no, innings, over_no),
+  FOREIGN KEY (match_id, cycle_no) REFERENCES match_cycles (match_id, cycle_no),
+  CHECK ((status = 'pending') = (points IS NULL)),
+  CHECK (status <> 'void' OR points = 0)
+);
+CREATE INDEX predictions_over ON predictions (match_id, cycle_no, innings, over_no);
+ALTER TABLE predictions ENABLE ROW LEVEL SECURITY;
+`;
+
+export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS, PREDICTIONS];

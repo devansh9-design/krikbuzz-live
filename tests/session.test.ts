@@ -1,8 +1,8 @@
 // The web app's stored login and its API calls, with a stand-in for the browser's storage.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getBallsAfter, logIn } from '../src/web/api.js';
-import { clearSession, getSession, loadSession, saveSession } from '../src/web/session.js';
+import { getBallsAfter, getPredictions, logIn } from '../src/web/api.js';
+import { clearSession, getSession, getToken, getUserId, loadSession, saveSession } from '../src/web/session.js';
 
 const DAY = 24 * 3600 * 1000;
 let stored: Map<string, string>;
@@ -85,4 +85,30 @@ it('works until the page is closed when the browser blocks storage', () => {
   expect(getSession()).toBeNull();
   saveSession(login());
   expect(getSession()).toEqual({ name: 'Asha', role: 'fan' });
+});
+
+it('keeps the token in memory when the browser blocks storage, until logout', () => {
+  const blocked = () => {
+    throw new Error('blocked');
+  };
+  vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
+  const details = login();
+  saveSession(details);
+  loadSession(); // as when another tab changes something
+  expect([getToken(), getUserId()]).toEqual([details.token, 'x']);
+  expect(getSession()).not.toBeNull();
+  clearSession();
+  expect([getToken(), getUserId()]).toEqual([null, null]);
+});
+
+it('keeps a login that was made while an older one was being refused', async () => {
+  const [old, fresh] = [login(), login(DAY)];
+  let answer = (_: Response) => {};
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (answer = resolve)));
+  saveSession(old);
+  const request = getPredictions('http://x', 'demo');
+  saveSession(fresh);
+  answer(new Response('{"error":{"code":"unauthorized","message":"No."}}', { status: 401 }));
+  await expect(request).rejects.toThrow('No.');
+  expect(getToken()).toBe(fresh.token);
 });

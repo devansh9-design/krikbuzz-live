@@ -2,14 +2,17 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type {
-  AuthResponse, Ball, BallsResponse, ErrorResponse, MatchesResponse, MatchId, SimulateResponse, User,
+  AuthResponse, Ball, BallsResponse, ErrorResponse, LeaderboardResponse, MatchesResponse, MatchId, Prediction,
+  PredictionsResponse, SimulateResponse, User,
 } from '../shared/types.js';
 import type { Accounts } from './accounts.js';
 import { safeError } from './db.js';
 import { ApiError, invalid } from './errors.js';
+import { createLimit, type Limit } from './limit.js';
 import { createLoginLimit } from './login-limit.js';
+import type { Predictions } from './predictions.js';
 import type { MatchStore, MatchStores } from './store.js';
-import { loginRequest, signupRequest, simulateRequest } from './validation.js';
+import { loginRequest, predictionRequest, signupRequest, simulateRequest } from './validation.js';
 import { visitorAddress } from './visitor-address.js';
 
 declare module 'fastify' {
@@ -22,6 +25,9 @@ declare module 'fastify' {
 export interface AppOptions {
   stores: MatchStores;
   accounts: Accounts;
+  predictions: Predictions;
+  /** For match reads and `simulate`. The hub, accounts and predictions must share it. */
+  limit?: Limit;
   /** Called when an admin has started a match. */
   onStarted?(id: MatchId): void;
   /** On Render, the visitor's address comes from a header that its proxy sets. */
@@ -34,6 +40,8 @@ export interface AppOptions {
 
 const MAX_LIMIT = 1000;
 const HISTORY_BLOCK = 500;
+
+type GetBalls = MatchStore['getBalls'];
 
 const errorBody = (code: string, message: string): ErrorResponse => ({ error: { code, message } });
 
@@ -53,7 +61,9 @@ function matchIdOf(request: FastifyRequest): MatchId {
 }
 
 export function buildApp(options: AppOptions): FastifyInstance {
-  const { stores, accounts, onStarted, onRender = false, webRoot, logStream } = options;
+  const {
+    stores, accounts, predictions, limit = createLimit(), onStarted, onRender = false, webRoot, logStream,
+  } = options;
   const app = Fastify({
     // Otherwise a request in progress during a stop keeps the server open for over a minute.
     forceCloseConnections: true,
@@ -142,7 +152,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
     { onRequest: [requireLogin, requireAdmin, requireMatch] },
     async (request, reply): Promise<SimulateResponse> => {
       const matchId = matchIdOf(request);
-      const status = await stores[matchId].start(simulateRequest(request.body));
+      const wanted = simulateRequest(request.body);
+      const status = await limit(() => stores[matchId].start(wanted));
       if (status === 'started') onStarted?.(matchId);
       reply.code(202);
       return { status, matchId };
@@ -150,29 +161,68 @@ export function buildApp(options: AppOptions): FastifyInstance {
   );
 
   app.get('/api/matches', async (): Promise<MatchesResponse> => ({
-    matches: await Promise.all([stores.demo.getMatch(), stores.sandbox.getMatch()]),
+    matches: await Promise.all([
+      limit(() => stores.demo.getMatch()),
+      limit(() => stores.sandbox.getMatch()),
+    ]),
   }));
+
+  app.post(
+    '/api/matches/:id/predictions',
+    { onRequest: [requireLogin, requireMatch] },
+    async (request, reply): Promise<Prediction> => {
+      const pick = predictionRequest(request.body);
+      const saved = await predictions.save(request.user!.id, matchIdOf(request), pick);
+      if (saved === 'closed') {
+        throw new ApiError(409, 'over_not_open', 'Predictions for this over are closed.');
+      }
+      if (saved === 'exists') {
+        throw new ApiError(409, 'prediction_exists', 'You have already predicted this over.');
+      }
+      reply.code(201);
+      return saved;
+    },
+  );
+
+  app.get<{ Querystring: { matchStartSeq?: unknown } }>(
+    '/api/matches/:id/predictions',
+    { onRequest: [requireLogin, requireMatch] },
+    async (request): Promise<PredictionsResponse> => {
+      const { matchStartSeq: text } = request.query;
+      const matchStartSeq = text === undefined ? undefined : wholeNumber(text);
+      if (matchStartSeq === null) throw invalid('matchStartSeq must be a whole number.');
+      const found = await predictions.list(request.user!.id, matchIdOf(request), matchStartSeq);
+      if (!found) throw new ApiError(404, 'not_found', 'No match starts at that seq.');
+      return found;
+    },
+  );
+
+  app.get('/api/matches/:id/leaderboard', async (request): Promise<LeaderboardResponse> => {
+    const matchId = matchIdOf(request);
+    return { matchId, leaderboard: await predictions.leaderboard(matchId) };
+  });
 
   app.get<{ Querystring: { since?: unknown; limit?: unknown } }>(
     '/api/matches/:id/balls',
     async (request, reply) => {
       const store = stores[matchIdOf(request)];
+      const getBalls: GetBalls = (after, most) => limit(() => store.getBalls(after, most));
       const { since: sinceText = '0', limit: limitText } = request.query;
       const since = wholeNumber(sinceText);
       if (since === null) throw invalid('since must be a whole number of 0 or more.');
       if (limitText !== undefined) {
-        const limit = wholeNumber(limitText);
-        if (limit === null || limit < 1 || limit > MAX_LIMIT) {
+        const most = wholeNumber(limitText);
+        if (most === null || most < 1 || most > MAX_LIMIT) {
           throw invalid(`limit must be from 1 to ${MAX_LIMIT}.`);
         }
-        const body: BallsResponse = { balls: await store.getBalls(since, limit) };
+        const body: BallsResponse = { balls: await getBalls(since, most) };
         return body;
       }
       // Read before replying, so a database failure still gets a proper error response.
-      const first = await store.getBalls(since, HISTORY_BLOCK);
+      const first = await getBalls(since, HISTORY_BLOCK);
       return reply
         .type('application/json; charset=utf-8')
-        .send(Readable.from(ballsJson(store, first)));
+        .send(Readable.from(ballsJson(getBalls, first)));
     },
   );
 
@@ -181,7 +231,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
 }
 
 /** The whole history can be very large, so it is read and sent in blocks. */
-async function* ballsJson(store: MatchStore, first: Ball[]): AsyncGenerator<string> {
+async function* ballsJson(getBalls: GetBalls, first: Ball[]): AsyncGenerator<string> {
   yield '{"balls":[';
   let block = first;
   let separator = '';
@@ -189,7 +239,7 @@ async function* ballsJson(store: MatchStore, first: Ball[]): AsyncGenerator<stri
     yield separator + block.map((ball) => JSON.stringify(ball)).join(',');
     separator = ',';
     if (block.length < HISTORY_BLOCK) break;
-    block = await store.getBalls(block[block.length - 1]!.seq, HISTORY_BLOCK);
+    block = await getBalls(block[block.length - 1]!.seq, HISTORY_BLOCK);
   }
   yield ']}';
 }

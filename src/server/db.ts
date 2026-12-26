@@ -2,14 +2,23 @@ import pg from 'pg';
 import { MIGRATIONS } from './schema.js';
 import type { Mark } from './timing.js';
 
+export type Queryable = pg.Pool | pg.PoolClient;
+
+/** node-postgres returns bigint columns as text. */
+export const toNumber = (value: string): number => Number(value);
+
 /** Any number, as long as every server uses the same one. */
 const MIGRATION_LOCK = 7_310_001;
+
+/** Supabase's free pooler allows 15, and two servers overlap during a deployment. */
+const MAX_CONNECTIONS = 5;
 
 export function createPool(connectionString: string, extra: pg.PoolConfig = {}): pg.Pool {
   const pool = new pg.Pool({
     connectionString,
-    // Supabase's free pooler allows 15, and two servers overlap during a deployment.
-    max: 5,
+    max: MAX_CONNECTIONS,
+    // Never closed for being idle: see openAll().
+    idleTimeoutMillis: 0,
     keepAlive: true,
     connectionTimeoutMillis: 5_000,
     // Without this, a connection that dies silently would stop the match forever.
@@ -19,6 +28,19 @@ export function createPool(connectionString: string, extra: pg.PoolConfig = {}):
   // Without a listener, losing an idle connection would stop the server. The pool replaces it.
   pool.on('error', (error) => console.error('Lost a database connection:', safeError(error)));
   return pool;
+}
+
+/**
+ * Opens every connection the pool may have. Otherwise a ball that is due during a burst of
+ * requests may have to open its own, and that takes far longer than saving it.
+ */
+export async function openAll(pool: pg.Pool): Promise<void> {
+  const opened = await Promise.allSettled(
+    Array.from({ length: pool.options.max }, () => pool.connect()),
+  );
+  for (const each of opened) if (each.status === 'fulfilled') each.value.release();
+  const failed = opened.find((each) => each.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 // Set inside each transaction, because a pooler may ignore settings made while connecting.

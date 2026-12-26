@@ -3,8 +3,9 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Ball, MatchId } from '../shared/types.js';
+import type { Ball, MatchId, OverResult } from '../shared/types.js';
 import { isMatchId, wholeNumber } from './app.js';
+import { createLimit, type Limit } from './limit.js';
 import type { MatchStores } from './store.js';
 import { backoff, sleep } from './wait.js';
 
@@ -16,9 +17,6 @@ const MAX_QUEUE = 1000;
 const MAX_CLIENT_MESSAGE_BYTES = 1024;
 /** A live client with this many messages still unsent is slow, so its balls are queued. */
 const MAX_UNSENT = 100;
-/** Few reads at once, for both matches together. That leaves a database connection for each
- *  match's next ball, and stops clients catching up from delaying it. */
-const MAX_HISTORY_READS = 3;
 const PING_MS = 25_000;
 const CLOSE_WAIT_MS = 2_000;
 
@@ -53,6 +51,11 @@ export interface Hub {
    * number of live clients it was sent to, once the network has taken it for all of them.
    */
   publish(matchId: MatchId, ball: Ball): Promise<number>;
+  /**
+   * Sends an over's result to live clients whose last ball is `lastSeq`, the one that ended it.
+   * It has no seq, and a client that isn't live never gets it.
+   */
+  publishOver(matchId: MatchId, result: OverResult, lastSeq: number): void;
   /** Closes every client with 1001. */
   close(): Promise<void>;
 }
@@ -60,19 +63,26 @@ export interface Hub {
 export interface HubOptions {
   stores: MatchStores;
   onError(error: unknown, message: string): void;
+  /** Shared with everything else that isn't a ball. */
+  limit?: Limit;
   pingMs?: number;
 }
 
-export function createHub({ stores, onError, pingMs = PING_MS }: HubOptions): Hub {
+export function createHub({
+  stores, onError, limit: readHistory = createLimit(), pingMs = PING_MS,
+}: HubOptions): Hub {
   const server = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES });
   const clients = new Set<Client>();
-  const readHistory = limited(MAX_HISTORY_READS);
   let closing = false;
 
   const isOpen = ({ socket }: Client) => socket.readyState === socket.OPEN;
 
   function send(client: Client, { seq, text }: QueuedBall, onTaken?: () => void): void {
     client.sent = seq;
+    transmit(client, text, onTaken);
+  }
+
+  function transmit(client: Client, text: string, onTaken?: () => void): void {
     client.unsent++;
     client.socket.send(text, () => {
       client.unsent--;
@@ -227,6 +237,14 @@ export function createHub({ stores, onError, pingMs = PING_MS }: HubOptions): Hu
   return {
     publish,
 
+    publishOver(matchId, result, lastSeq) {
+      const text = JSON.stringify(result);
+      for (const client of clients) {
+        if (client.matchId !== matchId || !client.live || client.sent !== lastSeq) continue;
+        if (isOpen(client)) transmit(client, text);
+      }
+    },
+
     upgrade(request, stream, head) {
       const url = parseUrl(request.url);
       if (closing || url?.pathname !== '/ws') {
@@ -274,22 +292,4 @@ function parseUrl(path = '/'): URL | null {
   } catch {
     return null;
   }
-}
-
-/** Runs at most `most` tasks at once; the others wait their turn. */
-function limited(most: number) {
-  let running = 0;
-  const waiting: (() => void)[] = [];
-  return async <T>(task: () => Promise<T>): Promise<T> => {
-    if (running >= most) await new Promise<void>((resolve) => waiting.push(resolve));
-    else running++;
-    try {
-      return await task();
-    } finally {
-      // The place passes straight to the next one waiting, if any.
-      const next = waiting.shift();
-      if (next) next();
-      else running--;
-    }
-  };
 }

@@ -2,9 +2,11 @@
 
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
+import { bucketOf } from '../shared/predictions.js';
+import { BALLS_PER_OVER, MAX_WICKETS } from '../shared/rules.js';
 import { scoreFields } from '../shared/scoreboard.js';
-import type { Ball, Match, MatchId, SimulateResponse } from '../shared/types.js';
-import { inTransaction, migrate } from './db.js';
+import type { Ball, Match, MatchId, OverResult, SimulateResponse } from '../shared/types.js';
+import { inTransaction, migrate, toNumber, type Queryable } from './db.js';
 import {
   battingTeam,
   newCycle,
@@ -12,13 +14,15 @@ import {
   rebuildMatch,
   startMatch,
   type Cycle,
+  type MatchDelivery,
   type MatchState,
 } from './match.js';
+import {
+  runsInOver, scoreOver, settleOvers, voidOversFrom, type Position,
+} from './predictions.js';
 import { describe, type SimulatedBall } from './simulator.js';
 import type { Mark } from './timing.js';
 import type { SimulateRequest } from './validation.js';
-
-type Queryable = pg.Pool | pg.PoolClient;
 
 /** One match centre. Both use the same code; only demo starts a new match by itself. */
 export interface MatchStore {
@@ -32,6 +36,13 @@ export interface MatchStore {
    * is in progress.
    */
   bowl(expectedSeq: number, mark?: Mark): Promise<Ball | 'stale' | 'idle'>;
+  /** The result of the over that this stored ball ended, or null if it didn't end one. */
+  overEndedBy(ball: Ball): Promise<OverResult | null>;
+  /**
+   * Settles pending predictions for overs that are finished or never started. bowl() scores
+   * its own overs, so this is for overs that a server from before predictions bowled.
+   */
+  settle(): Promise<void>;
   /** Starts a match, unless one is in progress. */
   start(request: SimulateRequest): Promise<SimulateResponse['status']>;
 }
@@ -63,7 +74,10 @@ export async function openStore(pool: pg.Pool, id: MatchId = 'demo'): Promise<Ma
 
   // The state after the last ball this server saved. It is used only if the locked row shows
   // that nothing has happened since; otherwise the state is rebuilt from the database.
-  let known: { state: MatchState; lastSeq: number } | null = null;
+  let known: { state: MatchState; lastSeq: number; ended: OverResult | null } | null = null;
+
+  /** Every prediction before this place is settled for good. */
+  let settledTo: Position = [0, 0, 0];
 
   const bowlOnce = (expectedSeq: number, mark?: Mark) =>
     inTransaction(pool, async (client) => {
@@ -92,10 +106,11 @@ export async function openStore(pool: pg.Pool, id: MatchId = 'demo'): Promise<Ma
       } else {
         await saveScore(client, id, next, seq, delivery.result === null ? 'live' : 'completed');
       }
+      const ended = endsOver(delivery) ? await closeOver(client, id, state.cycle.cycleNo, delivery) : null;
       mark?.('write');
 
       const ball: Ball = { ...delivery.ball, result: delivery.result, emittedAt: now.toISOString() };
-      return { ball, known: { state: next, lastSeq: seq } };
+      return { ball, known: { state: next, lastSeq: seq, ended } };
     }, mark);
 
   return {
@@ -108,6 +123,14 @@ export async function openStore(pool: pg.Pool, id: MatchId = 'demo'): Promise<Ma
       known = saved.known;
       return saved.ball;
     },
+    async overEndedBy(ball) {
+      return known?.lastSeq === ball.seq ? known.ended : readOverEnd(pool, id, ball);
+    },
+    async settle() {
+      const end = await firstUnfinishedOver(pool, id);
+      await settleOvers(pool, id, settledTo, end);
+      settledTo = end;
+    },
     start: (request) =>
       inTransaction(pool, async (client) => {
         const row = await lockMatch(client, id);
@@ -116,6 +139,66 @@ export async function openStore(pool: pg.Pool, id: MatchId = 'demo'): Promise<Ma
         return 'started';
       }),
   };
+}
+
+const overResult = (innings: 1 | 2, over: number, runs: number): OverResult => ({
+  type: 'over_result', innings, over, runs, bucket: bucketOf(runs),
+});
+
+const isSixthBall = (ball: Pick<Ball, 'ball' | 'legalBall'>) =>
+  ball.legalBall && ball.ball === BALLS_PER_OVER;
+
+const endsInnings = ({ ball, state, result }: MatchDelivery) =>
+  result !== null || state.innings.innings !== ball.innings;
+
+const endsOver = (delivery: MatchDelivery) => isSixthBall(delivery.ball) || endsInnings(delivery);
+
+/** Scores the over that this delivery ended, and voids later ones if the innings ended too. */
+async function closeOver(
+  client: pg.PoolClient,
+  matchId: MatchId,
+  cycleNo: number,
+  delivery: MatchDelivery,
+): Promise<OverResult> {
+  const { innings, over } = delivery.ball;
+  const key = { matchId, cycleNo, innings, over };
+  const runs = await runsInOver(client, key);
+  if (runs === null) throw new Error('The over that has just ended has no balls');
+  await scoreOver(client, key, runs);
+  if (endsInnings(delivery)) await voidOversFrom(client, { ...key, over: over + 1 });
+  return overResult(innings, over, runs);
+}
+
+/** For a ball that another server bowled, so only what is stored is known about it. */
+async function readOverEnd(db: Queryable, id: MatchId, ball: Ball): Promise<OverResult | null> {
+  const isCertain = isSixthBall(ball) || ball.result !== null;
+  if (!isCertain && !ball.wicket) return null;
+  const { rows } = await db.query(
+    `SELECT (sum(o.runs) FILTER (WHERE o.over_no = b.over_no))::integer AS runs,
+       count(o.wicket_kind)::integer AS wickets
+     FROM balls b
+     JOIN match_cycles c ON c.match_id = b.match_id AND c.cycle_no = b.cycle_no
+     JOIN balls o ON o.match_id = b.match_id AND o.seq BETWEEN c.first_seq AND b.seq
+       AND o.innings = b.innings
+     WHERE b.match_id = $1 AND b.seq = $2`,
+    [id, ball.seq],
+  );
+  const { runs, wickets } = rows[0];
+  if (!isCertain && wickets < MAX_WICKETS) return null;
+  return overResult(ball.innings, ball.over, runs);
+}
+
+/** Every over before this place is finished, or never started because its innings ended. */
+async function firstUnfinishedOver(db: Queryable, id: MatchId): Promise<Position> {
+  const { rows } = await db.query(
+    'SELECT status, cycle_no, innings, over_no, legal_balls FROM matches WHERE id = $1',
+    [id],
+  );
+  const row = rows[0];
+  if (!row) throw new Error('The match row is missing');
+  if (row.status === 'completed') return [row.cycle_no + 1, 0, 0];
+  const isFinished = row.legal_balls === row.over_no * BALLS_PER_OVER;
+  return [row.cycle_no, row.innings, isFinished ? row.over_no + 1 : row.over_no];
 }
 
 interface MatchRow {
@@ -374,6 +457,3 @@ const tossOf = (row: pg.QueryResultRow) => ({
   tossWinner: row.toss_winner as string,
   tossDecision: row.toss_decision as 'bat' | 'bowl',
 });
-
-/** node-postgres returns bigint columns as text. */
-const toNumber = (value: string): number => Number(value);

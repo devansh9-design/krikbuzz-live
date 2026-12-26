@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline without predictions, the WebSocket hub for balls only, the live page with its login form, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls` and `users` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users` and `predictions` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -55,6 +55,18 @@ flowchart LR
 5. Later, the commentary worker gets a line from Gemini and sends it as a separate message.
 
 The row lock means two servers can't both write the same ball. Saving a prediction takes a shared lock on the same row, so it either lands before the over starts or is refused.
+
+## How a prediction is scored
+
+- **One rule** says which over is open: `openOver` in `src/shared/predictions.ts`. The server and the page both use it.
+- **Saving** takes a shared lock on the match row, checks that rule, then inserts. The database's unique constraint refuses a second pick.
+- **Scoring** happens in the same transaction as the over's last ball, and changes only `pending` predictions. So the ball and its points are saved together or not at all.
+- **Other servers' overs.** During a deployment, the server from before predictions can bowl an over without scoring it. Each server therefore also settles older pending predictions, at startup and whenever it sees an over end. It remembers how far it has settled, so it reads only the index entries after that.
+- **`over_result`** goes to live clients right after the over's last ball, on every server. It has no `seq` and isn't stored, so a client can miss it. The page therefore reloads its predictions and the leaderboard when it opens, on login, after a reconnect and whenever it sees an over end, spread over 1 s.
+
+## How the ball gets its database connection
+
+The pool has 5 connections. Each match centre's timer uses one at a time. Everything else shares a limit of 3 (`src/server/limit.ts`), and at most 2 of those may be saving predictions, because each save locks the match row. All 5 are opened at startup and stay open: in an early local test with 500 predictions at once, a ball that had to open its own connection waited 0.8 s.
 
 ## How a reconnecting fan gets missed balls
 

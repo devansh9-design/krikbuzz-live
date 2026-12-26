@@ -2,10 +2,11 @@
 // It doesn't use React, so the tests run exactly this code against a real server.
 
 import { addBall, newScoreboard, scoreFields, type Scoreboard } from '../shared/scoreboard.js';
-import type { Ball, Match } from '../shared/types.js';
+import { BALLS_PER_OVER } from '../shared/rules.js';
+import type { Ball, Match, OverResult } from '../shared/types.js';
 import { getBallsAfter, getMatch, messageOf } from './api.js';
 
-const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
+export const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
 
 export interface FeedView {
   /** Details from the server, with the score worked out from the balls. */
@@ -27,6 +28,13 @@ export interface FeedOptions {
   /** Such as http://localhost:3000. */
   origin: string;
   onChange(state: FeedState): void;
+  /** The page has just caught up with the match, or connected again after a break. */
+  onConnected?(): void;
+  /**
+   * An over has ended. It can be called twice for one over: for its last ball and for its
+   * result, because a page that is still catching up is sent only the ball.
+   */
+  onOverEnd?(): void;
   retryDelaysMs?: readonly number[];
 }
 
@@ -35,7 +43,7 @@ export interface Feed {
 }
 
 export function startFeed(options: FeedOptions): Feed {
-  const { origin, onChange, retryDelaysMs = RETRY_DELAYS_MS } = options;
+  const { origin, onChange, onConnected, onOverEnd, retryDelaysMs = RETRY_DELAYS_MS } = options;
 
   let state: FeedState = { view: null, connection: null, error: null };
   let match: Match | null = null;
@@ -55,6 +63,7 @@ export function startFeed(options: FeedOptions): Feed {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let detailsTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let wasLost = false;
 
   function show(change: Partial<FeedState> = {}): void {
     if (stopped) return;
@@ -108,6 +117,8 @@ export function startFeed(options: FeedOptions): Feed {
       refusedSeq = null;
       failures = 0;
       show({ error: null });
+      // Every over that ends from here on is noticed in receive().
+      onConnected?.();
       connect();
     } catch (error) {
       if (stopped) return;
@@ -124,12 +135,17 @@ export function startFeed(options: FeedOptions): Feed {
     const current = new WebSocket(url);
     socket = current;
     current.onopen = () => {
-      if (socket === current) show({ connection: 'live' });
+      if (socket !== current) return;
+      show({ connection: 'live' });
+      if (wasLost) onConnected?.();
+      wasLost = false;
     };
     current.onmessage = (event) => {
       if (socket !== current) return;
-      const message = JSON.parse(event.data as string) as Ball;
+      const message = JSON.parse(event.data as string) as Ball | OverResult;
       if (message.type === 'ball') receive(message);
+      // It has no seq, so it never affects which ball comes next.
+      else if (message.type === 'over_result') onOverEnd?.();
     };
     // Also follows every failed attempt.
     current.onclose = () => {
@@ -141,6 +157,7 @@ export function startFeed(options: FeedOptions): Feed {
     const old = socket;
     socket = null;
     old?.close();
+    wasLost = true;
     show({ connection: 'reconnecting' });
     timer = setTimeout(connect, delay(failures++));
   }
@@ -165,6 +182,10 @@ export function startFeed(options: FeedOptions): Feed {
 
     if (next) next.balls.push(ball);
     else count(ball);
+    const isSixth = ball.legalBall && ball.ball === BALLS_PER_OVER;
+    // Between matches the score isn't known yet, so any wicket might end the innings.
+    const endsInnings = ball.result !== null || (next ? ball.wicket : board.innings !== ball.innings);
+    if (isSixth || endsInnings) onOverEnd?.();
     if (ball.result) {
       if (next) {
         // Two matches ended before the details of the second arrived. Show the newer result.

@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { oversAfter } from '../shared/rules.js';
 import type { Ball, Match } from '../shared/types.js';
 import { Account } from './Account.js';
 import { startFeed, type FeedState } from './feed.js';
+import { Predictions } from './Predictions.js';
+import { NO_RESULTS, startResults, type Results } from './results.js';
 
 export function App() {
   const [{ view, connection, error }, setState] = useState<FeedState>({
@@ -11,9 +13,25 @@ export function App() {
     error: null,
   });
 
+  const [results, setResults] = useState(NO_RESULTS);
+  const loader = useRef<Results | null>(null);
+
   useEffect(() => {
-    const feed = startFeed({ origin: window.location.origin, onChange: setState });
-    return () => feed.stop();
+    const { origin } = window.location;
+    const feed = startFeed({
+      origin,
+      onChange: setState,
+      onConnected() {
+        if (loader.current) loader.current.reload();
+        else loader.current = startResults({ origin, matchId: 'demo', onChange: setResults });
+      },
+      onOverEnd: () => loader.current?.reloadSoon(),
+    });
+    return () => {
+      feed.stop();
+      loader.current?.stop();
+      loader.current = null;
+    };
   }, []);
 
   return (
@@ -34,6 +52,14 @@ export function App() {
         <p className="error" role="alert">
           {error}
         </p>
+      )}
+      {view && (
+        <Predictions
+          view={view}
+          results={results}
+          onSaved={(prediction) => loader.current?.add(prediction)}
+          onRefused={() => loader.current?.reload()}
+        />
       )}
       {view?.match.lastResult && !view.latest?.result && (
         <p className="previous">Previous match: {view.match.lastResult}</p>

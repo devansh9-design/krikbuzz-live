@@ -1,10 +1,28 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+const LOAD = ['tests/prediction-load.test.ts'];
+const PREDICTIONS = ['predictions', 'scoring', 'results', 'over-results', 'predict-script'].map(
+  (name) => `tests/${name}.test.ts`,
+);
+/** One part of the tests. Parts run one after another, and the files of each part together. */
+const part = (name: string, groupOrder: number, include: string[], exclude: string[] = []) => ({
+  extends: true as const,
+  test: { name, include, exclude, sequence: { groupOrder } },
+});
+
 export default defineConfig({
   root: 'src/web',
   plugins: [react()],
   build: { outDir: '../../dist/web', emptyOutDir: true },
   // Each test process uses its own database schema, so the files can run at the same time.
-  test: { root: '.', include: ['tests/**/*.test.ts'] },
+  test: {
+    root: '.',
+    // Some tests check timing to a few hundred ms, which too many files at once would upset.
+    projects: [
+      part('main', 0, ['tests/**/*.test.ts'], [...PREDICTIONS, ...LOAD]),
+      part('predictions', 1, PREDICTIONS),
+      part('load', 2, LOAD),
+    ],
+  },
 });

@@ -339,3 +339,90 @@ Built sign-up, login, the admin account, the login limit, `POST /api/matches/:id
 Render's reference documentation doesn't explain `X-Forwarded-For`. One of its guides says a visitor's own value stays in it, and that `CF-Connecting-IP` can't be forged; the live link refused a forged one with 403. The server uses only that header on Render, so SPEC section 3.3 was changed to match.
 
 Stopped before deployment. Nothing has been tested on the live link yet, so M1 isn't marked done.
+
+## 25 Dec 2026, feature 5: predictions and leaderboard
+
+**Prompt**
+
+````text
+Read SPEC.md sections 3.3 (predictions, leaderboard, "Which match a prediction belongs to"), 3.4, 3.5, 3.8, 4 ("predictions") and 5 ("The ball transaction"), then the existing code. SPEC.md is the source of truth.
+
+Build only this: I pick a run bucket for the next over → when that over ends, my points and the updated leaderboard appear on screen.
+
+DATABASE
+1. Add a new migration for the predictions table and its index, exactly as in SPEC section 4, with row level security on like the other tables. Never edit an existing migration.
+
+SAVING A PREDICTION
+2. POST /api/matches/:id/predictions { innings, over, bucket } → 201 Prediction. Check login, then the match, then the body.
+3. In one transaction, take a shared lock on the matches row, check the over is open, then insert.
+   - Open means only the next over (currentOver + 1) of the active innings of a live match, before its first delivery, even a wide.
+   - Any other over from 1 to 20, the other innings, or a match that isn't live: 409 over_not_open. Outside 1 to 20: 400.
+   - A second pick for an open over: 409 prediction_exists. The first pick never changes.
+   Put the "which over is open" rule in one pure shared function, used by server and page.
+
+SCORING
+4. Score inside the ball transaction when an over ends, or when the innings ends during it. Count every run in the over, including extras. Exact bucket 10, adjacent 3, otherwise 0.
+5. When an innings ends, predictions for overs that never started become "void" with 0 points.
+6. Change only "pending" predictions, so nothing is ever scored twice.
+7. During a deployment, the old server can bowl for about a minute without scoring. So each time an over ends, and at startup, also settle any older pending predictions in that match centre whose over is finished or never started. Use an index, not a full scan.
+
+READING
+8. GET /api/matches/:id/predictions, with and without matchStartSeq, exactly as in SPEC 3.3. Only the caller's own, newest first.
+9. GET /api/matches/:id/leaderboard, public. Add up scored predictions across all matches of that match centre. Order by points, then exact predictions. Full ties share a rank (1, 1, 3) and are listed by name. Include only fans with at least one scored prediction. Never return an email.
+
+LIVE UPDATES
+10. After the commit, send over_result (SPEC 3.5) to live clients, right after the over's last ball, even if nobody predicted. Clients of a second server must get it too when another server bowled that ball. It must not affect seq, history or catch-up.
+11. Clients can miss over_result while disconnected. The page must reload its predictions and the leaderboard on opening, on login, after every reconnect and on every over_result. Spread the over_result reloads randomly over 1 s.
+
+PROTECT THE BALL
+A rough simulation showed 2,000 predictions at once delaying a ball by over 3 s, and only a few ms when just 2 were saved at a time.
+12. The pool has 5 connections and history reads can already use 3. Put history reads, login checks, account queries, predictions and leaderboard reads behind ONE shared limit of 3 connections, so each match centre's next ball always has one. Within that, save at most 2 predictions at a time. Never wait for a second slot while holding one.
+13. Leaderboard requests that arrive together share one database read.
+
+WEB APP
+14. Predict panel: "Over N" with three buttons (0-5, 6-10, 11+). One tap submits. Then show the pick, or a clear message if the over has closed or was already predicted. Close the panel as soon as the over's first ball arrives.
+15. Show my predictions for the current and previous match, with status and points, for example "Over 7: 6-10, +10".
+16. Leaderboard with rank, name, points and exact predictions, and my own row marked with text as well as colour.
+17. Logged out: show the leaderboard and "Log in to predict".
+18. api.ts doesn't send the token yet. Send it only on requests that need a login. Also keep it in memory, because session.ts currently loses it if the browser blocks storage.
+19. Loading, empty and error states, keyboard use, labels, and a 360 px layout.
+
+DO NOT BUILD
+Changing or deleting a prediction, predicting several overs ahead, chat, AI, Replay, notifications or badges. If something seems missing, tell me instead of adding it.
+
+TESTS (real Postgres)
+- Totals of 0, 5, 6, 10 and 11 against every bucket; extras counted; short overs; void overs.
+- Predictions sent while the first ball is being saved are either stored before it or refused, never both or neither.
+- 20 identical requests at once store one. The same over in the next match is separate.
+- Over 1 of each innings, over 20, over 21, the wrong innings, and a sandbox that is idle or completed.
+- The final over of a match is scored and still returned after the next match starts. Unknown matchStartSeq gives 404. Another fan's predictions are never returned.
+- A crash just before commit saves neither the ball nor the points, and the retry scores once.
+- Two servers score each over once, and clients of both get over_result.
+- An over bowled by a server without scoring is settled by the new one.
+- Leaderboard order, ties and totals match a full recount.
+- 500 predictions at once, with clients also catching up: the ball is still saved on time.
+- The page recovers a result it missed while disconnected.
+- All existing tests still pass.
+
+LIVE CHECK SCRIPTS
+- npm run test:predict -- <url>: create a fan, pick the next open over, check both 409 cases, wait for the over to end, add up its runs from the balls endpoint, and check the points and leaderboard match.
+- Load test: add --predictions, used with --signups. All new accounts predict the same open over together. Report accepted, refused and failed requests, response times, and whether every accepted prediction was scored correctly. The script must handle over_result messages without counting them as balls. Keep all existing limits.
+
+FINISH
+- Run npm install, npm test, npm run build and npm start, then both scripts locally. Fix what fails.
+- Update README. Mark M4 "In progress". In M2, test:auth has checked simulate live, and a live sandbox match was seen finishing correctly on 25 Dec, so say only what SPEC still requires, if anything.
+- If AI_LOG.md exists, add this prompt and a short summary of your response.
+- Don't commit or push. Stop so I can review it and deploy.
+- After I say it is live, run test:predict, then the load test with 50 clients, --signups 50 and --predictions on the live link. Mark M4 "Done" only if both pass.
+- Tell me what you built, the actual test output, anything that doesn't work, and how to check it myself.
+````
+
+**Response so far (summary)**
+
+Built the `predictions` table, saving and reading predictions, scoring inside the ball transaction, the leaderboard, `over_result` messages, the shared limit of 3 database connections, the page's predict panel, own predictions and leaderboard, `test:predict`, and `--predictions` in the load test. All 293 tests pass against a real PostgreSQL. Both scripts pass locally: 50 of 50 predictions sent together were accepted and scored correctly.
+
+The test with 500 predictions found a problem that the connection limit alone didn't solve: the pool closed idle connections, so a ball could wait 0.8 s to open a new one. All 5 connections are now opened at startup and stay open. The slowest ball during a burst of 500 then took between 0.1 and 0.35 s in four runs.
+
+The tests now run in three parts, because too many files at once upset the older timing checks. Removing six safeguards one at a time showed that one wasn't tested (scoring only `pending` predictions), so that test was strengthened.
+
+Stopped before deployment. Nothing has been tested on the live link yet, so M4 is "In progress".

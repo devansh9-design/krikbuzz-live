@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { authSettings, ballInterval, databaseSettings } from './config.js';
-import { createPool } from './db.js';
+import { createPool, openAll } from './db.js';
 import { startServer } from './server.js';
 import { reportStartupError } from './startup.js';
 import { timingLine } from './timing.js';
@@ -13,6 +13,7 @@ try {
   const auth = authSettings();
   const { url, ssl } = databaseSettings();
   const pool = createPool(url, { ssl });
+  await openAll(pool);
   // Render sets RENDER, and needs every address. Elsewhere, only this computer can connect.
   const onRender = Boolean(process.env.RENDER);
   const host = onRender ? '0.0.0.0' : 'localhost';

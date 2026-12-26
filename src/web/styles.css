@@ -17,6 +17,7 @@ main {
 
 h1,
 h2,
+h3,
 p,
 dl,
 dd {
@@ -231,6 +232,100 @@ button.link {
 button[aria-disabled='true'] {
   opacity: 0.7;
   cursor: progress;
+}
+
+.panel {
+  margin-bottom: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #c5cec8;
+}
+
+.panel h2 {
+  margin-bottom: 4px;
+  color: #17211b;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+h3 {
+  margin-top: 12px;
+  color: #4a574f;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.buckets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.buckets button {
+  padding: 8px 4px;
+}
+
+.predictions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.predictions li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 4px 0;
+}
+
+.muted {
+  color: #4a574f;
+  font-size: 0.875rem;
+}
+
+.table {
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 8px 6px;
+  border-bottom: 1px solid #c5cec8;
+  text-align: right;
+}
+
+thead th {
+  position: sticky;
+  top: 0;
+  background: #f3f5f2;
+  color: #4a574f;
+  font-size: 0.875rem;
+}
+
+th:nth-child(2) {
+  width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+tbody th {
+  font-weight: 400;
+}
+
+.own {
+  background: #dcebe1;
+}
+
+.own th {
+  font-weight: 700;
 }
 
 :focus-visible {

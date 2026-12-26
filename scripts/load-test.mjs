@@ -1,6 +1,7 @@
-// npm run test:load -- <url> [clients] [seconds] [--signups 50]
+// npm run test:load -- <url> [clients] [seconds] [--signups 50] [--predictions]
 // Watches the live feed with many clients and checks order, completeness and timing.
 // --signups creates that many accounts, all together, a quarter of the way through.
+// --predictions then makes all of them predict the same over at once, and checks their points.
 
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -16,16 +17,23 @@ const CATCH_UP_WITHIN_MS = 15_000;
 /** The same waits as the web app. */
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
 
-const SIGNUP_WITHIN_MS = 60_000;
+const REPLY_WITHIN_MS = 60_000;
+/** For the predicted over to end, after the time is up if need be. */
+const SCORED_WITHIN_MS = 60_000;
+const BUCKETS = ['0-5', '6-10', '11+'];
 
 let options = { positionals: [], values: {} };
 try {
-  options = parseArgs({ allowPositionals: true, options: { signups: { type: 'string', default: '0' } } });
+  options = parseArgs({
+    allowPositionals: true,
+    options: { signups: { type: 'string', default: '0' }, predictions: { type: 'boolean', default: false } },
+  });
 } catch {
   // Reported below.
 }
 const [address, clientsText = '50', secondsText = '300'] = options.positionals;
 const signupCount = Number(options.values.signups);
+const predicts = options.values.predictions;
 const clientCount = Number(clientsText);
 const seconds = Number(secondsText);
 let base;
@@ -37,10 +45,11 @@ try {
 if (
   !base || !['http:', 'https:'].includes(base.protocol) ||
   !Number.isInteger(clientCount) || clientCount < 1 || !(seconds > 0) ||
-  !Number.isInteger(signupCount) || signupCount < 0
+  !Number.isInteger(signupCount) || signupCount < 0 ||
+  (predicts && signupCount === 0)
 ) {
-  console.error('Usage: npm run test:load -- <url> [clients] [seconds] [--signups 50]');
-  console.error('Such as: npm run test:load -- http://localhost:3000 50 300 --signups 50');
+  console.error('Usage: npm run test:load -- <url> [clients] [seconds] [--signups 50 [--predictions]]');
+  console.error('Such as: npm run test:load -- http://localhost:3000 50 300 --signups 50 --predictions');
   process.exit(2);
 }
 
@@ -51,7 +60,7 @@ const firstSeen = new Map();
 const emitted = new Map();
 /** { seq, time, openedAt }, one for every ball received. */
 const receipts = [];
-const totals = { repeated: 0, outOfOrder: 0, plannedDrops: 0, otherDrops: 0, failedAttempts: 0 };
+const totals = { repeated: 0, outOfOrder: 0, plannedDrops: 0, otherDrops: 0, failedAttempts: 0, overResults: 0 };
 
 class Client {
   seen = new Set();
@@ -92,6 +101,8 @@ class Client {
   }
 
   receive(ball, time) {
+    if (ball.type === 'over_result') totals.overResults++;
+    // Only balls have a seq, so nothing else can count as one.
     if (ball.type !== 'ball') return;
     const { seq } = ball;
     this.failures = 0;
@@ -124,7 +135,7 @@ class Client {
 }
 
 /** How long each sign-up took, and what the others got instead of 201. */
-const signups = { times: [], problems: [] };
+const signups = { times: [], problems: [], tokens: [] };
 
 async function signUp(run, n) {
   const started = Date.now();
@@ -135,14 +146,89 @@ async function signUp(run, n) {
       body: JSON.stringify({
         email: `load-${run}-${n}@example.com`, password: randomBytes(12).toString('hex'), name: `Load ${n}`,
       }),
-      signal: AbortSignal.timeout(SIGNUP_WITHIN_MS),
+      signal: AbortSignal.timeout(REPLY_WITHIN_MS),
     });
-    await response.arrayBuffer();
-    if (response.status === 201) signups.times.push(Date.now() - started);
-    else signups.problems.push(response.status);
+    const body = await response.json().catch(() => null);
+    if (response.status === 201) {
+      signups.times.push(Date.now() - started);
+      signups.tokens.push(body.token);
+    } else signups.problems.push(response.status);
   } catch (error) {
     signups.problems.push(error.cause?.code ?? error.name);
   }
+}
+
+const predictions = { accepted: [], refused: 0, problems: [], times: [], wrong: 0, summary: '' };
+
+async function getJson(path, token) {
+  const response = await fetch(new URL(path, base), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    signal: AbortSignal.timeout(REPLY_WITHIN_MS),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return response.json();
+}
+
+async function predict(token, body) {
+  const started = Date.now();
+  try {
+    const response = await fetch(new URL('/api/matches/demo/predictions', base), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REPLY_WITHIN_MS),
+    });
+    const reply = await response.json().catch(() => null);
+    predictions.times.push(Date.now() - started);
+    if (response.status === 201) predictions.accepted.push({ token, prediction: reply });
+    // The over may start before a slow server gets to them all. These accounts are new, so
+    // any other refusal is a fault.
+    else if (reply?.error?.code === 'over_not_open') predictions.refused++;
+    else predictions.problems.push(`${response.status} ${reply?.error?.code ?? ''}`.trim());
+  } catch (error) {
+    predictions.problems.push(error.cause?.code ?? error.name);
+  }
+}
+
+/** All new accounts predict the same over together. Then each accepted one's points are checked. */
+async function predictTogether() {
+  let match;
+  let isEarly = false;
+  // Early in an over, so that the next one stays open for as long as possible.
+  while (!isEarly) {
+    [match] = (await getJson('/api/matches')).matches;
+    const bowled = match.legalBalls - (match.currentOver - 1) * 6;
+    isEarly = match.currentOver > 0 && match.currentOver < 20 && bowled <= 2;
+    if (!isEarly) await pause(500);
+  }
+  const { currentInnings: innings, matchStartSeq } = match;
+  const over = match.currentOver + 1;
+  await Promise.all(signups.tokens.map((token, n) => predict(token, { innings, over, bucket: BUCKETS[n % 3] })));
+
+  const readOne = async ({ token, prediction }) =>
+    (await getJson(`/api/matches/demo/predictions?matchStartSeq=${matchStartSeq}`, token))
+      .predictions.find((each) => each.id === prediction?.id);
+  const [first] = predictions.accepted;
+  if (!first) return;
+  const deadline = Date.now() + SCORED_WITHIN_MS;
+  while ((await readOne(first))?.status === 'pending' && Date.now() < deadline) await pause(500);
+
+  const { balls } = await getJson(`/api/matches/demo/balls?since=${matchStartSeq - 1}&limit=1000`);
+  const end = balls.findIndex((ball) => ball.result);
+  const own = (end < 0 ? balls : balls.slice(0, end + 1)).filter((ball) => ball.innings === innings && ball.over === over);
+  const runs = own.reduce((sum, ball) => sum + ball.runs, 0);
+  const right = runs <= 5 ? 0 : runs <= 10 ? 1 : 2;
+  const status = own.length === 0 ? 'void' : 'scored';
+  // A few at a time: this part only checks the result.
+  const left = [...predictions.accepted];
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    for (let each = left.pop(); each; each = left.pop()) {
+      const points = status === 'void' ? 0 : [10, 3, 0][Math.abs(BUCKETS.indexOf(each.prediction.bucket) - right)];
+      const stored = await readOne(each);
+      if (stored?.status !== status || stored.points !== points) predictions.wrong++;
+    }
+  }));
+  predictions.summary = `innings ${innings}, over ${over}: ${own.length === 0 ? 'never bowled, so void' : `${runs} runs`}`;
 }
 
 let timeIsUp = false;
@@ -179,6 +265,12 @@ const creating = (async () => {
   await pause(durationMs / 4);
   const run = randomBytes(5).toString('hex');
   await Promise.all(Array.from({ length: signupCount }, (_, n) => signUp(run, n + 1)));
+  if (!predicts) return;
+  try {
+    await predictTogether();
+  } catch (error) {
+    predictions.problems.push(error.cause?.code ?? error.message);
+  }
 })();
 await pause(durationMs);
 const endedAt = Date.now();
@@ -232,13 +324,20 @@ const ms = (value) => (value === undefined ? 'none' : `${value} ms`);
 const signupTimes = signups.times.sort(bySize);
 const signupLine = signupCount === 0 ? '' : `
 Accounts created together       ${signupTimes.length} of ${signupCount}, median ${ms(at(signupTimes, 0.5))}, slowest ${ms(signupTimes.at(-1))}`;
+const predictTimes = predictions.times.sort(bySize);
+const scoredRight = predictions.accepted.length - predictions.wrong;
+const predictLines = !predicts ? '' : `
+Predictions sent together       ${signups.tokens.length}: ${predictions.accepted.length} accepted, ${predictions.refused} refused as too late, ${predictions.problems.length} failed
+Prediction response time        median ${ms(at(predictTimes, 0.5))}, 95% ${ms(at(predictTimes, 0.95))}, slowest ${ms(predictTimes.at(-1))}
+Accepted and scored correctly   ${predictions.summary ? `${scoredRight} of ${predictions.accepted.length} (${predictions.summary})` : 'not checked'}`;
 console.log(`
 Clients                         ${clientCount}, for ${seconds} s
 Balls checked                   ${judged.length}${judged.length ? ` (seq ${firstJudged} to ${lastJudged})` : ''}
 Clients dropped and reconnected ${totals.plannedDrops}
 Other lost connections          ${totals.otherDrops}
 Failed connection attempts      ${totals.failedAttempts}
-Balls received as catch-up      ${receipts.length - live.length} (not timed)${signupLine}
+Balls received as catch-up      ${receipts.length - live.length} (not timed)
+Over results received           ${totals.overResults} (not balls)${signupLine}${predictLines}
 
 Missing                         ${missing}
 Repeated                        ${totals.repeated}
@@ -261,6 +360,9 @@ const failures = [
   totals.outOfOrder > 0 && `${totals.outOfOrder} out of order`,
   (spread.at(-1) ?? 0) > MAX_SPREAD_MS && 'more than 1 s between the first and last client',
   longestGap > MAX_GAP_MS && 'more than 3 s between balls',
+  predicts && predictions.accepted.length === 0 && 'no prediction was accepted',
+  predictions.problems.length > 0 && `${predictions.problems.length} predictions failed (${[...new Set(predictions.problems)].join(', ')})`,
+  predictions.wrong > 0 && `${predictions.wrong} predictions scored wrongly`,
   signups.problems.length > 0 && `${signups.problems.length} sign-ups failed (${[...new Set(signups.problems)].join(', ')})`,
 ].filter(Boolean);
 console.log(failures.length ? `\nFAIL: ${failures.join('; ')}.` : '\nPASS');

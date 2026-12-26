@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import type { AuthResponse, User } from '../shared/types.js';
+import { createLimit, type Limit } from './limit.js';
 import { hashPassword, isPassword } from './passwords.js';
 import { createToken, readToken } from './tokens.js';
 
@@ -18,12 +19,19 @@ export interface Accounts {
 }
 
 /** The tables must exist already. */
-export async function openAccounts(pool: pg.Pool, jwtSecret: string): Promise<Accounts> {
+export async function openAccounts(
+  pool: pg.Pool,
+  jwtSecret: string,
+  limit: Limit = createLimit(),
+): Promise<Accounts> {
+  // Only the query itself has a place in the limit, never the slow work on passwords.
+  const query = (text: string, values: unknown[]) => limit(() => pool.query(text, values));
+
   // Checked when the email is unknown, so that takes as long as a wrong password.
   const nobodysHash = await hashPassword(randomUUID());
 
   const find = async (column: 'id' | 'email', value: string) => {
-    const { rows } = await pool.query(
+    const { rows } = await query(
       `SELECT id, email, name, role, password_hash FROM users WHERE ${column} = $1`,
       [value],
     );
@@ -32,7 +40,7 @@ export async function openAccounts(pool: pg.Pool, jwtSecret: string): Promise<Ac
 
   /** Null if the email is taken, even by a request at the same moment. */
   async function insert(email: string, password: string, name: string, role: User['role']) {
-    const { rows } = await pool.query(
+    const { rows } = await query(
       `INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, $3, $4)
        ON CONFLICT (email) DO NOTHING RETURNING id, email, name, role`,
       [email, await hashPassword(password), name, role],
@@ -74,7 +82,7 @@ export async function openAccounts(pool: pg.Pool, jwtSecret: string): Promise<Ac
         }
         if (row.role !== 'admin') return false;
         if (!(await isPassword(row.password_hash, password))) {
-          await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [
+          await query('UPDATE users SET password_hash = $2 WHERE id = $1', [
             row.id, await hashPassword(password),
           ]);
         }

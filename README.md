@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, and an admin can start an extra match called `sandbox`. Watching never needs a login. Everything else in the description above is planned.
+**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over and climb a leaderboard, and an admin can start an extra match called `sandbox`. Watching never needs a login. Everything else in the description above is planned.
 
 **Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute.
 
@@ -21,9 +21,9 @@ A feature is marked **Done** only once its tests pass on the live link.
 | Feature | Status |
 |---|---|
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
-| M2 Live feed and scoreboard | In progress: works on the live link. The admin-only `simulate` endpoint and the `sandbox` match pass locally. Left: checking those two on the live link |
+| M2 Live feed and scoreboard | **Done.** On the live link on 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. SPEC still requires calibrated scores (3.9) and a compressed full history (3.3); neither is built |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
-| M4 Predictions and leaderboard | Not started |
+| M4 Predictions and leaderboard | In progress: works locally. Left: `test:predict`, and the load test with `--predictions`, on the live link |
 | M5 Fan chat and moderation | Not started |
 | M6 AI commentary and Ask the match | Not started |
 | M7 Mobile interface and accessibility | Not started |
@@ -60,7 +60,13 @@ To run the load test against a running server, with its address, the number of c
 npm run test:load -- http://localhost:3000 50 300
 ```
 
-Add `--signups 50` to create 50 accounts, all together, a quarter of the way through.
+Add `--signups 50` to create 50 accounts, all together, a quarter of the way through. Add `--predictions` as well to make all of them predict the same over at once. The test then waits for that over to end, and checks every accepted prediction's points against the balls.
+
+To check predictions from start to finish. It creates a fan, predicts the next over, checks the refusals, waits for the over to end, and compares the points, the `over_result` message and the leaderboard with the balls. It takes about a minute and needs no admin login:
+
+```powershell
+npm run test:predict -- http://localhost:3000
+```
 
 To check accounts and the admin-only endpoint. The admin login of that server comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, in the terminal or else in `.env`, and is never printed:
 
@@ -70,7 +76,7 @@ npm run test:auth -- http://localhost:3000
 
 With `--forged`, it checks only that forged address headers can't get around the login limit, and needs no admin login.
 
-Both scripts leave their accounts in the database, with addresses such as `check-…@example.com` and `load-…@example.com`.
+All three scripts leave their accounts in the database, with addresses such as `check-…@example.com`, `load-…@example.com` and `predict-…@example.com`. Accounts that predicted stay on the leaderboard, as `Load 1` or `Predict check`.
 
 ### Environment variables
 
@@ -94,11 +100,14 @@ Both scripts leave their accounts in the database, with addresses such as `check
 | `POST /api/auth/signup` `{email,password,name}` | 201 `{ token, user }`. Always a fan |
 | `POST /api/auth/login` `{email,password}` | 200 `{ token, user }`. After 10 failures in 15 minutes for one email from one address, 429 with `Retry-After` |
 | `POST /api/matches/:id/simulate` `{seed,scenario}` | Admin only, body optional. 202 `{ status, matchId }`. Plays one match in `sandbox`; `demo` is always `already_running`. Scenarios: `standard`, `extras`, `all_out`, `tie` |
+| `POST /api/matches/:id/predictions` `{innings,over,bucket}` | Login needed. 201 with the prediction. Only the next over is open; otherwise 409 `over_not_open`, or 409 `prediction_exists` for a second pick |
+| `GET /api/matches/:id/predictions?matchStartSeq=` | Login needed. The caller's own, newest first: for the current match and the one before, or for the match starting at that `seq` |
+| `GET /api/matches/:id/leaderboard` | Every fan with a scored prediction, across all matches |
 | `GET /api/matches` | `demo`, then `sandbox` |
 | `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
 | `/ws?matchId=:id&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
 
-The WebSocket sends only `ball` messages for now, and ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
+The WebSocket sends `ball` messages, and an `over_result` right after each over's last ball. An `over_result` has no `seq`, and goes only to clients that are already live. The server ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
 
 ## Load test (live link)
 
@@ -160,6 +169,8 @@ This isn't confirmed by Render, and no setting or server change that fixes it ha
 
 A shorter run on 25 Dec 2026 also created 50 accounts, all together. 50 clients for 60 s, 23 balls: none missing, repeated or out of order, at most 2 ms between the first and last client, and a longest gap of 2.52 s. The accounts took 0.56 s in all, so this computer says little about the free server, which has 0.1 CPU.
 
+Another 60 s run on 25 Dec 2026 added predictions: 50 clients, 24 balls, none missing, repeated or out of order, at most 6 ms between the first and last client, and a longest gap of 2.56 s. All 50 new accounts predicted the same over together. All 50 were accepted, in 62 ms (median) to 110 ms, and all were scored correctly.
+
 Balls received while catching up after a reconnect aren't timed. "Received after `emittedAt`" compares two clocks, so against a server on another computer it includes any difference between them. With fewer than 20 clients, half are cut off instead of 10.
 
 ## Visitor addresses
@@ -199,6 +210,8 @@ In this build:
 - When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
 - Clients catching up each read history from the database. The shared history blocks in SPEC 3.5 aren't built.
+- Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.
+- The leaderboard lists every fan with a scored prediction, with no limit or pages.
 - The `sandbox` match can be followed only through the API and WebSocket. It has no page, and starting it has no button.
 - Changing `ADMIN_EMAIL` creates another admin. The old one stays an admin until it is changed in the database.
 - Logging out only forgets the token in that browser. A copied token works until it expires, up to 7 days, or until `JWT_SECRET` changes.

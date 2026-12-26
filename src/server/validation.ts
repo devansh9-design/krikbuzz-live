@@ -1,8 +1,11 @@
 // Checks request bodies against the limits in SPEC 3.3. Unknown fields, such as "role" at
 // signup, are ignored. No message repeats what was sent.
 
+import { BUCKETS, type Bucket } from '../shared/predictions.js';
+import { OVERS_PER_INNINGS } from '../shared/rules.js';
 import { SCENARIOS, type Scenario } from '../shared/types.js';
 import { invalid } from './errors.js';
+import type { Pick } from './predictions.js';
 
 const MAX_EMAIL = 254;
 const MIN_PASSWORD = 6;
@@ -74,6 +77,18 @@ export function loginRequest(body: unknown) {
     throw invalid(`Password must have 1 to ${MAX_PASSWORD} characters.`);
   }
   return { email, password };
+}
+
+export function predictionRequest(body: unknown): Pick {
+  const { innings, over, bucket } = fieldsOf(body);
+  if (innings !== 1 && innings !== 2) throw invalid('innings must be 1 or 2.');
+  if (!Number.isInteger(over) || (over as number) < 1 || (over as number) > OVERS_PER_INNINGS) {
+    throw invalid(`over must be a whole number from 1 to ${OVERS_PER_INNINGS}.`);
+  }
+  if (!BUCKETS.includes(bucket as Bucket)) {
+    throw invalid(`bucket must be one of: ${BUCKETS.join(', ')}.`);
+  }
+  return { innings, over: over as number, bucket: bucket as Bucket };
 }
 
 export interface SimulateRequest {

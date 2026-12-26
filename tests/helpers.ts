@@ -5,10 +5,13 @@ import { buildApp } from '../src/server/app.js';
 import { testDatabaseUrl } from '../src/server/config.js';
 import { createPool } from '../src/server/db.js';
 import type { Accounts } from '../src/server/accounts.js';
+import { createToken } from '../src/server/tokens.js';
 import { createHub, type HubOptions } from '../src/server/hub.js';
 import { startServer, type ServerOptions } from '../src/server/server.js';
+import type { Predictions } from '../src/server/predictions.js';
 import type { MatchStore } from '../src/server/store.js';
-import type { Ball, BallsResponse } from '../src/shared/types.js';
+import { openOver } from '../src/shared/predictions.js';
+import type { Ball, BallsResponse, MatchesResponse, OverResult } from '../src/shared/types.js';
 
 try {
   process.loadEnvFile('.env');
@@ -19,8 +22,17 @@ try {
 /** Each test process has its own schema, so the test files can run at the same time. */
 export const SCHEMA = `test_${process.env.VITEST_POOL_ID ?? 0}`;
 
-export const newTestPool = (): pg.Pool =>
-  createPool(testDatabaseUrl(), { options: `-c search_path=${SCHEMA}`, application_name: SCHEMA });
+/** Connection options for this process's schema. */
+export const TEST_OPTIONS = `-c search_path=${SCHEMA}`;
+
+/**
+ * Many test files share one PostgreSQL. So idle connections are closed, and commits don't wait
+ * for the disk, which only matters if the computer loses power.
+ */
+export const newTestPool = (extra: pg.PoolConfig = {}): pg.Pool =>
+  createPool(testDatabaseUrl(), {
+    options: `${TEST_OPTIONS} -c synchronous_commit=off`, application_name: SCHEMA, idleTimeoutMillis: 10_000, ...extra,
+  });
 
 /** Deletes everything in this process's test schema. Checks the live connection, not only the URL. */
 export async function wipe(pool: pg.Pool): Promise<void> {
@@ -28,7 +40,7 @@ export async function wipe(pool: pg.Pool): Promise<void> {
   if (!/(^|_)test($|_)/.test(rows[0].name)) throw new Error('Refusing to wipe a non-test database');
   await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
   await pool.query(
-    `DROP TABLE IF EXISTS ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
+    `DROP TABLE IF EXISTS ${SCHEMA}.predictions, ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
        ${SCHEMA}.schema_migrations, ${SCHEMA}.users`,
   );
 }
@@ -62,11 +74,44 @@ export const TEST_AUTH = {
 export const startTestServer = (options: Omit<ServerOptions, 'auth'> & Partial<ServerOptions>) =>
   startServer({ auth: TEST_AUTH, ...options });
 
+export interface Fan {
+  id: string;
+  name: string;
+  token: string;
+}
+
+/** Fans who can use the API but can't log in, because hashing passwords would take too long. */
+export async function addFans(pool: pg.Pool, ...names: string[]): Promise<Fan[]> {
+  const { rows } = await pool.query(
+    `INSERT INTO users (email, password_hash, name)
+     SELECT gen_random_uuid() || '@example.com', 'none', name FROM unnest($1::text[]) AS name
+     RETURNING id, name`,
+    [names],
+  );
+  return Promise.all(rows.map(async ({ id, name }) => ({ id, name, token: await createToken(id, TEST_AUTH.jwtSecret) })));
+}
+
+/** Sends a prediction to a running server, and returns the status. */
+export const predict = async (port: number, fan: Fan, body: object): Promise<number> => {
+  const response = await fetch(`http://localhost:${port}/api/matches/demo/predictions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fan.token}` },
+    body: JSON.stringify(body),
+  });
+  await response.arrayBuffer();
+  return response.status;
+};
+/** The over that can be predicted now. */
+export const openNow = async (port: number) => {
+  const response = await fetch(`http://localhost:${port}/api/matches`);
+  return openOver(((await response.json()) as MatchesResponse).matches[0]!);
+};
+
 /** The API and hub without a timer, so a test decides when each ball is published. */
 export async function startHub(store: MatchStore, options: Partial<HubOptions> = {}) {
   const stores = { demo: store, sandbox: store };
-  // These tests don't log in.
-  const app = buildApp({ stores, accounts: {} as Accounts });
+  // These tests don't log in or predict.
+  const app = buildApp({ stores, accounts: {} as Accounts, predictions: {} as Predictions });
   const errors: unknown[] = [];
   const hub = createHub({ stores, onError: (error) => errors.push(error), ...options });
   app.server.on('upgrade', hub.upgrade);
@@ -88,10 +133,12 @@ export const ballsOverRest = async (port: number, since: number | string = 0, id
   return ((await response.json()) as BallsResponse).balls;
 };
 
-/** A raw WebSocket client that keeps every message exactly as it was received. */
+/** A raw WebSocket client that keeps every ball exactly as it was received. */
 export class Viewer {
   readonly frames: string[] = [];
   readonly times: number[] = [];
+  /** Each over result, with the seq of the ball received just before it. */
+  readonly overs: { result: OverResult; after: number }[] = [];
   closeCode: number | null = null;
   socket!: WebSocket;
 
@@ -111,7 +158,12 @@ export class Viewer {
     this.closeCode = null;
     socket.on('message', (data) => {
       if (socket !== this.socket) return;
-      this.frames.push(String(data));
+      const text = String(data);
+      if (text.startsWith('{"type":"over_result"')) {
+        this.overs.push({ result: JSON.parse(text) as OverResult, after: this.lastSeq });
+        return;
+      }
+      this.frames.push(text);
       this.times.push(Date.now());
     });
     socket.on('close', (code) => {
