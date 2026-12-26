@@ -1,16 +1,18 @@
-import { Component, createRef } from 'react';
+import { Component, createRef, useId } from 'react';
 import { oversAfter } from '../shared/rules.js';
 import type { Ball } from '../shared/types.js';
 
 /**
  * The last balls with their lines, newest first. Not a live region: lines arrive long after
- * their balls, and "Latest ball" already announces those.
+ * their balls, and would interrupt a screen reader every few seconds.
  */
 export function Commentary({ balls }: { balls: readonly Ball[] }) {
+  // The Live and Replay views each have one.
+  const id = useId();
   return (
-    <section aria-labelledby="commentary-title" className="panel">
-      <h2 id="commentary-title">Commentary</h2>
-      <BallList balls={balls} />
+    <section aria-labelledby={id} className="panel">
+      <h3 id={id}>Commentary</h3>
+      {balls.length === 0 ? <p>No balls yet. Each one gets a line soon after it is bowled.</p> : <BallList balls={balls} />}
     </section>
   );
 }

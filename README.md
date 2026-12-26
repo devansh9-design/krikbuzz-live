@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. Any stored match can be played again in the Replay view while the live score stays on screen. Watching never needs a login. Everything else in the description above is planned.
+**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay. Watching never needs a login. Everything else in the description above is planned.
 
 **Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute.
 
@@ -27,7 +27,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026 |
 | M6 AI commentary and Ask the match | **Done.** On the live link on 26 Dec 2026, 18,395 of 18,397 balls over an hour old had an AI line (99.99%). The other 2 kept a fallback after 5 rejections. While watched, 95.7% of lines came within 40 s without a backlog ([target 95%](#commentary-on-the-live-link)). In that run Render restarted the server, which stopped play for 85 s, so `test:commentary` failed on the gap between balls. [Ask the match](#how-ask-the-match-works) passed `test:ask` |
-| M7 Mobile interface and accessibility | Not started |
+| M7 Mobile interface and accessibility | In progress: [six views, a scorecard and accessibility checks](#how-the-page-works) work locally. Left: a check on a real phone and on the live link |
 | Bonus: offline scorecard | Not started |
 | G1 Redis scaling, G2 innings summary | Not planned |
 
@@ -38,7 +38,8 @@ Needs Node 22.12 or later, 24, or 26 (tested with Node 24.11 on Windows 11) and 
 1. Create two databases, `krikbuzz_dev` and `krikbuzz_test`. **The tests delete everything in the test one.**
 2. Copy `.env.example` to `.env` and put your PostgreSQL password in both URLs. Never commit `.env`.
 3. In `.env`, also fill in `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The server doesn't start without them. For AI moderation of chat, also fill in `GEMINI_API_KEY`, `GEMINI_RPM`, `GEMINI_TPM` and `GEMINI_RPD`. Without a key, the local rules check the chat alone.
-4. Run:
+4. The interface tests open Microsoft Edge or Google Chrome, so one of them must be installed. They use no other browser and download none.
+5. Run:
 
 ```
 npm install
@@ -221,14 +222,28 @@ Ask may use 15% of `GEMINI_RPD`: 75 questions a day with 500. After that, keywor
 
 **On the live link, `test:ask` passed** on 26 Dec 2026 at 14:46 IST. Five answers matched a separate count of the balls, including a tie for top scorer, and "Who will win?" was refused. Gemini understood all 6 questions, in 0.67 to 1.19 s (limit 5 s). `trial:ask` calls Gemini directly, so it has no live version.
 
+## How the page works
+
+The live score and six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**. On a wide screen they are on the left, with the chosen view on the right.
+
+- **Switching** keeps the live connection, everything loaded, and anything typed. A replay pauses while another view is open.
+- **Addresses:** `#live`, `#replay`, `#scorecard`, `#predict`, `#chat` and `#ask` open that view, and Back returns to the last one.
+- **Scorecard:** both innings of the current match, worked out in the browser from its balls. A batter appears with their first ball at the crease, so not in the moment after a wicket.
+- **Screen readers** hear wickets, results and connection changes, not every ball. Messages are also read out while the Chat view is open.
+- **Look:** light or dark follows the device. There are no animations, so reduced motion needs no setting.
+- **Errors** are tried again automatically, and have a "Try again" button. While the connection is lost, "Reconnecting…" shows beside the score in every view.
+
+`tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out.
+
 ## How Replay works
 
-Choose **Replay** above the score. The current match plays again from its first ball, and the live score stays pinned at the top.
+Choose **Replay** below the score. The current match plays again from its first ball, and the live score stays pinned at the top.
 
 - **Controls:** play, pause, speed (1x, 2x, 5x, 10x), and a jump to the first ball of any over bowled so far. 1x is one ball every 2.5 s, as live.
 - **Live balls** join the end of the current match. The replay stops at the last ball and says so.
 - **Earlier match** goes one match further back each time, as far as the very first. It asks for at most 300 balls at a time, and one request is normally enough for a match.
-- **Back to Live** shows the latest ball at once, because the live connection never closed. Replay always opens at the start of the current match again.
+- **Live** shows the latest ball at once, because the live connection never closed. Coming back to Replay goes on from the same ball.
+- **Current match** appears during an earlier match, and starts the current one from its first ball.
 - Balls in a replay aren't announced to screen readers. Loading, errors and the end are.
 
 ## How the simulator was calibrated
@@ -479,7 +494,8 @@ In this build:
 - When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
 - An earlier match's replay doesn't show the venue, because balls don't carry it. The teams are listed in batting order.
-- Replay has no button for a later match. To return to the current one, go back to Live and choose Replay again.
+- Replay has no button for the next match, only for the one before and the current one.
+- The scorecard shows only the current match, so a finished one disappears when the next begins. Its balls can still be seen in Replay.
 - Clients catching up each read history from the database. The shared history blocks in SPEC 3.5 aren't built.
 - Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.
 - The word list can't know every insult or spelling. Words that also have an ordinary meaning, such as "kutta" (a dog), are left to Gemini, so they pass when it can't answer. All swear words on the list are blocked, even in friendly use.

@@ -1,26 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { newCycle, nextDelivery, rebuildMatch, startMatch, type MatchState } from '../src/server/match.js';
+import { nextDelivery, rebuildMatch } from '../src/server/match.js';
 import type { SimulatedBall } from '../src/server/simulator.js';
-import { SCENARIOS, type Scenario } from '../src/shared/types.js';
+import { SCENARIOS } from '../src/shared/types.js';
+import { play } from './play-match.js';
 
 const SEEDS = Array.from({ length: 200 }, (_, n) => String(n * 7919));
-
-function play(seed: string, scenario: Scenario) {
-  const cycle = newCycle(seed, 1, 1, scenario);
-  let state = startMatch(cycle);
-  let result: string | null = null;
-  const balls: SimulatedBall[] = [];
-  /** The state before each ball. */
-  const states: MatchState[] = [];
-  while (result === null) {
-    if (balls.length > 1000) throw new Error(`Seed ${seed} never ends`);
-    states.push(state);
-    const next = nextDelivery(state, balls.length + 1);
-    balls.push(next.ball);
-    ({ state, result } = next);
-  }
-  return { cycle, balls, states, result };
-}
 
 const total = (balls: SimulatedBall[], innings: 1 | 2) => {
   const own = balls.filter((ball) => ball.innings === innings);

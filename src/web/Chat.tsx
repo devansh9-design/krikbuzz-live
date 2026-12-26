@@ -4,52 +4,59 @@ import type { ChatMessage } from '../shared/types.js';
 import { AiNotice } from './AiNotice.js';
 import { codeOf, messageOf, retryAfterOf, sendChat } from './api.js';
 import type { ChatState } from './chat-feed.js';
+import { LoadError } from './LoadError.js';
 import { getSession, subscribe } from './session.js';
 
-export function Chat({ chat: { messages, error }, matchId, onSent }: {
+export function Chat({ chat: { messages, error }, matchId, isShown, onRetry, onSent }: {
   chat: ChatState;
   matchId: string;
+  isShown: boolean;
+  onRetry(): void;
   onSent(message: ChatMessage): void;
 }) {
   const session = useSyncExternalStore(subscribe, getSession);
   // Kept here, so that a login that expires while sending doesn't lose the text.
   const [draft, setDraft] = useState('');
   return (
-    <section aria-labelledby="chat-title" className="panel">
-      <h2 id="chat-title">Chat</h2>
+    <>
       {!messages && !error && <p role="status">Loading chat…</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {messages && <Messages messages={messages} />}
+      {error && <LoadError text={error} onRetry={onRetry} />}
+      {messages && <Messages messages={messages} isShown={isShown} />}
       {session ? (
         <ChatForm draft={draft} setDraft={setDraft} matchId={matchId} onSent={onSent} />
       ) : (
-        <p>Log in to chat</p>
+        <p>Log in at the top of the page to chat.</p>
       )}
       <AiNotice id="chat-notice" what="Messages" />
-    </section>
+    </>
   );
 }
 
 /** Within this many pixels of the end, the reader counts as being at the bottom. */
 const NEAR_BOTTOM_PX = 24;
 
-export function Messages({ messages }: { messages: ChatMessage[] }) {
+export function Messages({ messages, isShown = true }: { messages: ChatMessage[]; isShown?: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   /** The list's full height before the newest messages were added. */
   const heightBefore = useRef(0);
 
   useLayoutEffect(() => {
+    // A hidden list has no size. Opening the view then shows the newest messages.
+    if (!isShown) {
+      heightBefore.current = 0;
+      return;
+    }
     const box = list.current!;
     // Measured now, because a scroll event can arrive later than a message.
     const wasAtBottom = heightBefore.current - box.scrollTop - box.clientHeight <= NEAR_BOTTOM_PX;
     if (wasAtBottom) box.scrollTop = box.scrollHeight;
     heightBefore.current = box.scrollHeight;
-  }, [messages]);
+  }, [messages, isShown]);
 
   return (
     // It scrolls, so it must be reachable by keyboard.
     <div ref={list} className="messages" role="log" aria-label="Chat messages" tabIndex={0}>
-      {messages.length === 0 && <p>No messages yet.</p>}
+      {messages.length === 0 && <p>No messages yet. Say hello!</p>}
       {messages.map(({ id, userName, text, createdAt }) => (
         // React shows text as it is, so HTML in a message is never run.
         <p key={id}>

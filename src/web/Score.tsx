@@ -1,4 +1,4 @@
-// The score, the ball and the over, as both the live view and a replay show them.
+// The match, the ball and the over, as both the Live view and a replay show them.
 
 import { oversAfter } from '../shared/rules.js';
 import type { ScoreFields } from '../shared/scoreboard.js';
@@ -7,19 +7,22 @@ import type { Ball, Match } from '../shared/types.js';
 /** What both views know. The balls of an earlier match don't say where it was played. */
 type Score = ScoreFields & Pick<Match, 'team1' | 'team2' | 'battingTeam'> & { venue?: string | null };
 
-export function Scoreboard({ match }: { match: Score }) {
+/** The Live view leaves the score out, because it is pinned above. */
+export function Scoreboard({ match, withScore }: { match: Score; withScore: boolean }) {
   return (
-    <section aria-label="Score">
-      <h1>
+    <section aria-label="Match" className="match">
+      <h3>
         {match.team1} <span className="versus">v</span> {match.team2}
-      </h1>
+      </h3>
       {match.venue && <p className="venue">{match.venue}</p>}
       <p className="batting">
         {match.battingTeam} batting, {match.currentInnings === 1 ? 'first' : 'second'} innings
       </p>
-      <p className="score">
-        {match.score}/{match.wickets}
-      </p>
+      {withScore && (
+        <p className="score">
+          {match.score}/{match.wickets}
+        </p>
+      )}
       <dl>
         <Figure label="Overs" value={match.overs} />
         <Figure label="Run rate" value={match.runRate.toFixed(2)} />
@@ -38,17 +41,17 @@ function Figure({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-/** Its text is announced only if it is live: a replay plays up to four balls a second. */
+/** Not a live region: announcement.ts decides what is worth interrupting for. */
 export function BallNow({ title, ball, match, isLive }: { title: string; ball: Ball | null; match: Score; isLive: boolean }) {
   return (
-    <section className="latest" aria-live={isLive ? 'polite' : undefined}>
-      <h2>{title}</h2>
+    <section aria-label={title} className="latest">
+      <h3>{title}</h3>
       {ball ? (
         <p>
           <strong>{oversAfter(ball)}</strong> {ball.description}
         </p>
       ) : (
-        <p>No ball bowled yet.</p>
+        <p>No ball bowled yet. The first one will appear here.</p>
       )}
       {ball && <Change ball={ball} match={match} isLive={isLive} />}
     </section>
@@ -77,7 +80,7 @@ function Change({ ball, match, isLive }: { ball: Ball; match: Score; isLive: boo
 export function CurrentOver({ balls }: { balls: Ball[] }) {
   return (
     <section aria-label={`Over ${balls[0]!.over}`}>
-      <h2>Over {balls[0]!.over}</h2>
+      <h3>Over {balls[0]!.over}</h3>
       <ol className="over">
         {balls.map((ball) => (
           <li key={ball.seq} className={ball.wicket ? 'wicket' : undefined}>

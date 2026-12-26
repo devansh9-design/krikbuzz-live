@@ -11,6 +11,8 @@ const COMMENTARY_LOAD = ['tests/commentary-load.test.ts'];
 const PREDICTIONS = ['predictions', 'scoring', 'results', 'over-results', 'predict-script'].map(
   (name) => `tests/${name}.test.ts`,
 );
+/** Opens a real browser, which needs much of the computer. */
+const INTERFACE = ['tests/interface.test.ts'];
 /** One part of the tests. Parts run one after another, and the files of each part together. */
 const part = (name: string, groupOrder: number, include: string[], exclude: string[] = []) => ({
   extends: true as const,
@@ -26,7 +28,7 @@ export default defineConfig({
     root: '.',
     // Some tests check timing to a few hundred ms, which too many files at once would upset.
     projects: [
-      part('main', 0, ['tests/**/*.test.ts'], [...PREDICTIONS, ...LOAD, ...CHAT, ...CHAT_LOAD, ...ASK_LOAD, ...COMMENTARY, ...COMMENTARY_LOAD]),
+      part('main', 0, ['tests/**/*.test.ts'], [...PREDICTIONS, ...LOAD, ...CHAT, ...CHAT_LOAD, ...ASK_LOAD, ...COMMENTARY, ...COMMENTARY_LOAD, ...INTERFACE]),
       part('predictions', 1, PREDICTIONS),
       part('load', 2, LOAD),
       part('chat', 3, CHAT),
@@ -34,6 +36,7 @@ export default defineConfig({
       part('ask-load', 5, ASK_LOAD),
       part('commentary', 6, COMMENTARY),
       part('commentary-load', 7, COMMENTARY_LOAD),
+      part('interface', 8, INTERFACE),
     ],
   },
 });

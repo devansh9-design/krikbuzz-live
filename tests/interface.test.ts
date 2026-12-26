@@ -1,0 +1,356 @@
+// The built page in a real browser, with a real server and a match in progress. It uses the
+// Edge or Chrome that is already on this computer.
+
+import { createRequire } from 'node:module';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AxeResults } from 'axe-core';
+import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { build } from 'vite';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { openStore } from '../src/server/store.js';
+import type { RunningServer } from '../src/server/server.js';
+import { scorecardOf } from '../src/shared/scorecard.js';
+import type { Match, MatchesResponse } from '../src/shared/types.js';
+import { VIEWS, type ViewId } from '../src/web/views.js';
+import { addFans, ballsOverRest, bowlNext, newTestPool, startTestServer, wipe, type Fan } from './helpers.js';
+
+const pool = newTestPool();
+const VIEW_IDS = VIEWS.map(({ id }) => id);
+const PHONE = { width: 360, height: 740 };
+const DESKTOP = { width: 1280, height: 800 };
+let webRoot: string;
+let axe: string;
+let browser: Browser;
+let server: RunningServer;
+let fan: Fan;
+
+const start = (port = 0) => startTestServer({ pool, webRoot, port, intervalMs: 2500 });
+
+async function openBrowser(): Promise<Browser> {
+  for (const channel of ['msedge', 'chrome']) {
+    const found = await chromium.launch({ channel }).catch(() => null);
+    if (found) return found;
+  }
+  throw new Error('These tests need Microsoft Edge or Google Chrome on this computer.');
+}
+
+beforeAll(async () => {
+  webRoot = await mkdtemp(join(tmpdir(), 'krikbuzz-web-'));
+  await build({ configFile: 'vite.config.ts', logLevel: 'error', build: { outDir: webRoot, emptyOutDir: true } });
+  axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+  browser = await openBrowser();
+
+  await wipe(pool);
+  // A whole match for Replay's earlier one, then a second innings in progress.
+  const store = await openStore(pool);
+  while (!(await bowlNext(store)).result);
+  while ((await bowlNext(store)).innings === 1);
+  for (let ball = 0; ball < 30; ball++) await bowlNext(store);
+  server = await start();
+  [fan] = (await addFans(pool, 'Asha')) as [Fan];
+  await pool.query(
+    `INSERT INTO predictions (user_id, match_id, cycle_no, innings, over_no, bucket, status, points)
+     SELECT $1, 'demo', cycle_no, 1, 1, '6-10', 'scored', 10 FROM matches WHERE id = 'demo'`,
+    [fan.id],
+  );
+  await pool.query(
+    `INSERT INTO chat_messages (match_id, user_id, text, status, moderated_by)
+     SELECT 'demo', $1, 'Message ' || n, 'visible', 'local' FROM generate_series(1, 30) AS n`,
+    [fan.id],
+  );
+}, 120_000);
+
+afterEach(async () => {
+  for (const context of browser.contexts()) await context.close();
+});
+afterAll(async () => {
+  await browser?.close();
+  await server?.stop();
+  await pool.end();
+  if (webRoot) await rm(webRoot, { recursive: true, force: true });
+});
+
+async function open(hash = '', { isLoggedIn = false, ...options }: BrowserContextOptions & { isLoggedIn?: boolean } = {}) {
+  const context = await browser.newContext({ viewport: PHONE, ...options });
+  if (isLoggedIn) {
+    await context.addInitScript(([token, user]) => {
+      localStorage.setItem('krikbuzz_token', token!);
+      localStorage.setItem('krikbuzz_user', user!);
+    }, [fan.token, JSON.stringify({ name: fan.name, role: 'fan' })]);
+  }
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${server.port}/${hash}`);
+  return page;
+}
+
+const tab = (page: Page, id: ViewId) => page.locator(`nav a[href="#${id}"]`);
+const view = (page: Page, id: ViewId) => page.locator(`#view-${id}`);
+/** The address changes at once, but the browser tells the page a moment later. */
+async function go(page: Page, id: ViewId): Promise<void> {
+  await tab(page, id).click();
+  await view(page, id).waitFor();
+}
+const isLive = (page: Page) => page.locator('.connection.live').waitFor();
+/** Everything that a view loads has arrived. */
+async function isLoaded(page: Page, id: ViewId): Promise<void> {
+  await isLive(page);
+  await expect.poll(() => view(page, id).innerText(), { timeout: 10_000 }).not.toContain('Loading');
+}
+
+async function violations(page: Page): Promise<string[]> {
+  if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(axe);
+  const { violations } = await page.evaluate(() => (window as unknown as { axe: { run(): Promise<AxeResults> } }).axe.run());
+  return violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => `${node.html} ${node.failureSummary}`).join(' | ')}`);
+}
+
+/** Things to press that are smaller than 44 px. A link inside a sentence is allowed to be. */
+const smallTargets = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('button, input, select, summary, nav a')]
+      .filter((each) => each.checkVisibility())
+      .map((each) => ({ text: each.outerHTML.slice(0, 80), box: each.getBoundingClientRect() }))
+      .filter(({ box }) => box.width < 43.9 || box.height < 43.9)
+      .map(({ text, box }) => `${text} ${box.width}x${box.height}`),
+  );
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const isLoggedIn of [false, true]) {
+    it(`has no axe problem in any view: ${colorScheme}, logged ${isLoggedIn ? 'in' : 'out'}`, async () => {
+      for (const viewport of [PHONE, DESKTOP]) {
+        const page = await open('', { colorScheme, isLoggedIn, viewport });
+        await isLive(page);
+        expect(await page.locator('.user').isVisible()).toBe(isLoggedIn);
+        for (const id of VIEW_IDS) {
+          const where = `${id} at ${viewport.width} px`;
+          await go(page, id);
+          await isLoaded(page, id);
+          expect(await violations(page), where).toEqual([]);
+          expect(await smallTargets(page), where).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), where).toBeLessThanOrEqual(0);
+          // The score stays in sight at the very bottom of the view.
+          await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+          const box = (await page.locator('.total').boundingBox())!;
+          expect(box.y >= 0 && box.y + box.height <= viewport.height, where).toBe(true);
+        }
+        if (!isLoggedIn) {
+          await page.locator('summary').click();
+          expect(await violations(page), 'login form').toEqual([]);
+          expect(await smallTargets(page), 'login form').toEqual([]);
+        }
+        await page.context().close();
+      }
+    }, 120_000);
+  }
+}
+
+it('changes views without a new connection, a reload or losing anything typed', async () => {
+  const page = await open('', { isLoggedIn: true });
+  const sockets: string[] = [];
+  const requests: string[] = [];
+  const scripts: string[] = [];
+  page.on('websocket', (socket) => sockets.push(socket.url()));
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    // Points are loaded again after each over, whatever is on screen.
+    if (!/\/(predictions|leaderboard)$/.test(pathname)) requests.push(pathname);
+    if (request.resourceType() === 'script') scripts.push(pathname);
+  });
+  await page.reload();
+  await isLive(page);
+  await go(page, 'replay');
+  await isLoaded(page, 'replay');
+  await go(page, 'chat');
+  await isLoaded(page, 'chat');
+  await page.getByLabel('Message', { exact: true }).fill('Half a mess');
+  await go(page, 'ask');
+  await page.getByLabel('Your question').fill('Who is');
+  await go(page, 'predict');
+  const pick = view(page, 'predict').getByRole('button', { name: /^6-10 runs in over/ });
+  await pick.click();
+  await view(page, 'predict').getByText(/Your pick for over \d+: 6-10 runs/).waitFor();
+  expect(sockets).toHaveLength(1);
+  expect(scripts).toHaveLength(1);
+  requests.length = 0;
+
+  for (const id of [...VIEW_IDS, ...VIEW_IDS]) {
+    await go(page, id);
+    expect(await page.locator('.view:visible').count()).toBe(1);
+  }
+  expect(await page.getByLabel('Your question').inputValue()).toBe('Who is');
+  await go(page, 'chat');
+  expect(await page.getByLabel('Message', { exact: true }).inputValue()).toBe('Half a mess');
+  // The newest message is in sight.
+  expect(await page.locator('.messages').evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight)).toBeLessThan(2);
+  await go(page, 'predict');
+  expect(await view(page, 'predict').locator('.predictions').first().innerText()).toMatch(/6-10/);
+  expect(requests).toEqual([]);
+  expect(sockets).toHaveLength(1);
+
+  // And balls still arrive.
+  const score = page.locator('.total');
+  const before = await score.innerText();
+  await expect.poll(() => score.innerText(), { timeout: 15_000 }).not.toBe(before);
+}, 60_000);
+
+it('keeps what is typed in the login form', async () => {
+  const page = await open();
+  await isLive(page);
+  await page.locator('summary').click();
+  await page.getByLabel('Email').fill('asha@example.com');
+  await go(page, 'chat');
+  await go(page, 'live');
+  expect(await page.getByLabel('Email').inputValue()).toBe('asha@example.com');
+});
+
+it('opens a view from the address, follows Back and Forward, and moves the focus', async () => {
+  const page = await open('#chat');
+  await isLive(page);
+  const focused = () => page.evaluate(() => document.activeElement!.textContent);
+  expect(await view(page, 'chat').isVisible()).toBe(true);
+  expect(await page.title()).toBe('Chat | Krikbuzz Live');
+  // Opening the page leaves the focus alone.
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+  await go(page, 'scorecard');
+  expect(await focused()).toBe('Scorecard');
+  expect(await tab(page, 'scorecard').getAttribute('aria-current')).toBe('page');
+  await tab(page, 'ask').focus();
+  await page.keyboard.press('Enter');
+  await view(page, 'ask').waitFor();
+  expect(await focused()).toBe('Ask the match');
+  await page.goBack();
+  await view(page, 'scorecard').waitFor();
+  expect(await focused()).toBe('Scorecard');
+  await page.goBack();
+  await view(page, 'chat').waitFor();
+  await page.goForward();
+  await view(page, 'scorecard').waitFor();
+  expect(await page.title()).toBe('Scorecard | Krikbuzz Live');
+
+  await page.goto(`http://localhost:${server.port}/#nothing`);
+  await view(page, 'live').waitFor();
+});
+
+it('shows the scorecard of the current match', async () => {
+  const page = await open('#scorecard');
+  await isLoaded(page, 'scorecard');
+  const { matches } = (await (await fetch(`http://localhost:${server.port}/api/matches`)).json()) as MatchesResponse;
+  const match: Match = matches[0]!;
+  const [first] = scorecardOf(await ballsOverRest(server.port, match.matchStartSeq - 1));
+  const section = page.locator('section[aria-labelledby="innings-1"]');
+  const names = (index: number) => section.locator('table').nth(index).locator('tbody th').allInnerTexts();
+  expect((await names(0)).map((text) => text.split('\n')[0]!.trim())).toEqual(first!.batting.map(({ player }) => player));
+  expect(await names(1)).toEqual(first!.bowling.map(({ player }) => player));
+  expect(await section.locator('.sums').innerText()).toContain(`${first!.total.runs}/${first!.total.wickets}`);
+  expect(await section.locator('.wickets li').count()).toBe(first!.fallOfWickets.length);
+
+  // The second innings follows the pinned score, ball by ball.
+  const both = () => page.evaluate(() => [
+    document.querySelector('.total strong')!.textContent,
+    document.querySelector('section[aria-labelledby="innings-2"] .sums div:last-child strong')?.textContent,
+  ]);
+  for (let check = 0; check < 5; check++) {
+    const [pinned, card] = await both();
+    expect(card).toBe(pinned);
+    await page.waitForTimeout(700);
+  }
+});
+
+it('announces only what the page means to announce', async () => {
+  const page = await open();
+  await isLoaded(page, 'live');
+  const regions = await page.locator('[aria-live], [role=status], [role=alert], [role=log]').evaluateAll((all) =>
+    all.filter((each) => each.checkVisibility()).map((each) => each.className));
+  // The connection, and the hidden line for wickets and results.
+  expect(regions).toEqual(['connection live', 'hidden']);
+});
+
+it('pauses a replay while another view is open, and keeps its place', async () => {
+  const page = await open('#replay');
+  await isLoaded(page, 'replay');
+  const replay = view(page, 'replay');
+  await replay.getByRole('button', { name: 'Earlier match' }).click();
+  await replay.getByText('Replay: earlier match').waitFor();
+  await replay.getByLabel('Speed').selectOption('10');
+  const place = async () => Number(/Ball (\d+) of/.exec((await replay.locator('.controls').textContent())!)![1]);
+  await expect.poll(place).toBeGreaterThan(3);
+  await go(page, 'chat');
+  const before = await place();
+  await page.waitForTimeout(1500);
+  expect(await place()).toBe(before);
+  await go(page, 'replay');
+  await expect.poll(place).toBeGreaterThan(before);
+
+  await replay.getByRole('button', { name: 'Current match' }).click();
+  await replay.getByText('Replay: current match').waitFor();
+  expect(await replay.getByRole('button', { name: 'Current match' }).count()).toBe(0);
+});
+
+it('has a loading state and an error with a retry in every view', async () => {
+  const context = await browser.newContext({ viewport: PHONE });
+  const page = await context.newPage();
+  let answer: 'wait' | 'fail' | 'work' = 'wait';
+  const waiting: (() => void)[] = [];
+  await page.route('**/api/**', async (route) => {
+    if (answer === 'wait') await new Promise<void>((resolve) => waiting.push(resolve));
+    return answer === 'work' ? route.continue() : route.abort();
+  });
+  await page.goto(`http://localhost:${server.port}/`);
+  for (const id of VIEW_IDS) {
+    await go(page, id);
+    expect(await view(page, id).innerText()).toContain('Loading the match…');
+  }
+  answer = 'fail';
+  waiting.forEach((go) => go());
+  await page.getByRole('alert').waitFor();
+  await page.evaluate(axe);
+  for (const id of VIEW_IDS) {
+    await go(page, id);
+    expect(await view(page, id).getByRole('alert').innerText()).toContain('Could not reach the server.');
+    expect(await view(page, id).getByRole('button', { name: 'Try again' }).isVisible()).toBe(true);
+    expect(await violations(page)).toEqual([]);
+  }
+  answer = 'work';
+  await view(page, 'ask').getByRole('button', { name: 'Try again' }).press('Enter');
+  await isLive(page);
+  // The button has gone, so the focus moves to the heading instead of being lost.
+  expect(await page.evaluate(() => document.activeElement!.textContent)).toBe('Ask the match');
+});
+
+it('retries the chat and the leaderboard by themselves', async () => {
+  const context = await browser.newContext({ viewport: PHONE });
+  const page = await context.newPage();
+  let isBroken = true;
+  await page.route(/\/(chat|leaderboard)$/, (route) => (isBroken ? route.abort() : route.continue()));
+  await page.goto(`http://localhost:${server.port}/#chat`);
+  await view(page, 'chat').getByRole('alert').waitFor();
+  await go(page, 'predict');
+  await view(page, 'predict').getByRole('alert').waitFor();
+  isBroken = false;
+  await view(page, 'predict').getByRole('button', { name: 'Try again' }).click();
+  await view(page, 'predict').getByRole('table').waitFor();
+  await go(page, 'chat');
+  await view(page, 'chat').getByText('Message 30', { exact: true }).waitFor();
+});
+
+// Last, because it restarts the server.
+it('says that it is reconnecting in every view, and recovers', async () => {
+  const page = await open('', { isLoggedIn: true });
+  await isLive(page);
+  await go(page, 'chat');
+  await page.getByLabel('Message', { exact: true }).fill('Still here');
+  const { port } = server;
+  await server.stop();
+  await page.getByText('Reconnecting…').waitFor();
+  for (const id of VIEW_IDS) {
+    await go(page, id);
+    expect(await page.getByText('Reconnecting…').isVisible()).toBe(true);
+    if (id === 'live') expect(await violations(page)).toEqual([]);
+  }
+  server = await start(port);
+  await page.locator('.connection.live').waitFor({ timeout: 15_000 });
+  await go(page, 'chat');
+  expect(await page.getByLabel('Message', { exact: true }).inputValue()).toBe('Still here');
+}, 60_000);

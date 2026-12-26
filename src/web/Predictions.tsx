@@ -3,14 +3,16 @@ import { BUCKETS, openOver, type Bucket, type OpenOver } from '../shared/predict
 import type { LeaderboardEntry, Match, Prediction } from '../shared/types.js';
 import { messageOf, savePrediction } from './api.js';
 import type { FeedView } from './feed.js';
+import { LoadError } from './LoadError.js';
 import type { ResultsState } from './results.js';
 import { getSession, getToken, getUserId, subscribe } from './session.js';
 
 const INNINGS = { 1: '1st innings', 2: '2nd innings' } as const;
 
-export function Predictions({ view, results, onSaved, onRefused }: {
+export function Predictions({ view, results, onRetry, onSaved, onRefused }: {
   view: FeedView;
   results: ResultsState;
+  onRetry(): void;
   onSaved(prediction: Prediction): void;
   onRefused(): void;
 }) {
@@ -22,15 +24,12 @@ export function Predictions({ view, results, onSaved, onRefused }: {
         <>
           {/* A new login starts with a clean panel. */}
           <PredictPanel key={userId} view={view} results={results} onSaved={onSaved} onRefused={onRefused} />
-          <MyPredictions results={results} />
+          <MyPredictions results={results} onRetry={onRetry} />
         </>
       ) : (
-        <section aria-labelledby="predict-title" className="panel">
-          <h2 id="predict-title">Predict</h2>
-          <p>Log in to predict the runs in the next over.</p>
-        </section>
+        <p>Log in at the top of the page to predict the runs in the next over.</p>
       )}
-      <Leaderboard entries={results.leaderboard} error={results.leaderboardError} userId={userId} />
+      <Leaderboard entries={results.leaderboard} error={results.leaderboardError} userId={userId} onRetry={onRetry} />
     </>
   );
 }
@@ -86,7 +85,7 @@ function PredictPanel({ view, results, onSaved, onRefused }: {
 
   return (
     <section ref={area} aria-labelledby="predict-title" className="panel" tabIndex={-1}>
-      <h2 id="predict-title">Predict{open && `: over ${open.over}`}</h2>
+      <h3 id="predict-title">{open ? `Over ${open.over}` : 'Next over'}</h3>
       {!open && <p>No over is open. The next one opens when a new innings starts.</p>}
       {open && !pick && !mine && !mineError && <p role="status">Loading your predictions…</p>}
       {open && !pick && (mine || mineError) && (
@@ -123,19 +122,19 @@ function PredictPanel({ view, results, onSaved, onRefused }: {
   );
 }
 
-function MyPredictions({ results: { mine, mineError } }: { results: ResultsState }) {
+function MyPredictions({ results: { mine, mineError }, onRetry }: { results: ResultsState; onRetry(): void }) {
   const current = mine?.predictions.filter((each) => each.matchStartSeq === mine.currentMatchStartSeq);
   const previous = mine?.predictions.filter((each) => each.matchStartSeq !== mine.currentMatchStartSeq);
   return (
     <section aria-labelledby="mine-title" className="panel">
-      <h2 id="mine-title">My predictions</h2>
+      <h3 id="mine-title">My predictions</h3>
       {!mine && !mineError && <p role="status">Loading…</p>}
-      {mineError && <p className="error" role="alert">{mineError}</p>}
+      {mineError && <LoadError text={mineError} onRetry={onRetry} />}
       {current && previous && (
         <>
-          <h3>This match</h3>
+          <h4>This match</h4>
           <PredictionList predictions={current} />
-          <h3>Previous match</h3>
+          <h4>Previous match</h4>
           <PredictionList predictions={previous} />
         </>
       )}
@@ -164,25 +163,26 @@ function outcomeOf({ status, points }: Prediction): string {
   return status === 'void' ? 'void, over not bowled' : `+${points}`;
 }
 
-function Leaderboard({ entries, error, userId }: {
+function Leaderboard({ entries, error, userId, onRetry }: {
   entries: LeaderboardEntry[] | null;
   error: string | null;
   userId: string | null;
+  onRetry(): void;
 }) {
   return (
     <section aria-labelledby="leaderboard-title" className="panel">
-      <h2 id="leaderboard-title">Leaderboard</h2>
+      <h3 id="leaderboard-title">Leaderboard</h3>
       {!entries && !error && <p role="status">Loading leaderboard…</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <LoadError text={error} onRetry={onRetry} />}
       {entries?.length === 0 && <p>No points yet. The first scored prediction starts the table.</p>}
       {entries && entries.length > 0 && (
         // It scrolls when long, so it must be reachable by keyboard.
-        <div className="table" role="region" aria-labelledby="leaderboard-title" tabIndex={0}>
+        <div className="table" role="group" aria-labelledby="leaderboard-title" tabIndex={0}>
           <table>
             <thead>
               <tr>
                 <th scope="col">Rank</th>
-                <th scope="col">Name</th>
+                <th scope="col" className="name">Name</th>
                 <th scope="col">Points</th>
                 <th scope="col">Exact</th>
               </tr>
@@ -191,7 +191,7 @@ function Leaderboard({ entries, error, userId }: {
               {entries.map((entry) => (
                 <tr key={entry.userId} className={entry.userId === userId ? 'own' : undefined}>
                   <td>{entry.rank}</td>
-                  <th scope="row">
+                  <th scope="row" className="name">
                     {entry.name}
                     {entry.userId === userId && ' (you)'}
                   </th>

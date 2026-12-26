@@ -1,154 +1,103 @@
+/* Every colour is here, once for light and once for dark. Text on each background has a
+   contrast of at least 4.5:1, which tests/interface.test.ts checks. */
+:root {
+  color-scheme: light dark;
+  --page: #f3f5f2;
+  --surface: #fff;
+  --text: #17211b;
+  --muted: #4a574f;
+  --line: #c5cec8;
+  --control: #6b776f;
+  --accent: #12613a;
+  --on-accent: #fff;
+  --danger: #a31515;
+  --on-danger: #fff;
+  --notice: #6f4800;
+  --own: #dcebe1;
+  --replay: #5b3a8c;
+  --on-replay: #fff;
+  --focus: #1a5fb4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111813;
+    --surface: #1a231d;
+    --text: #e8eee9;
+    --muted: #a9b6ad;
+    --line: #3a483f;
+    --control: #8b998f;
+    --accent: #7fd6a3;
+    --on-accent: #0c1a12;
+    --danger: #ff9d94;
+    --on-danger: #2a0806;
+    --notice: #f0c274;
+    --own: #1f3a2a;
+    --replay: #c3a6f0;
+    --on-replay: #1c1030;
+    --focus: #8ab8f5;
+  }
+}
+
+/* ---- Basics */
+
 * {
   box-sizing: border-box;
 }
 
-body {
-  margin: 0;
-  background: #f3f5f2;
-  color: #17211b;
-  font: 16px/1.5 system-ui, sans-serif;
+/* Keeps whatever gets the focus out from under the pinned score. */
+html {
+  scroll-padding-top: 150px;
 }
 
-main {
-  max-width: 480px;
-  margin: 0 auto;
-  padding: 24px 16px;
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
 }
 
 h1,
 h2,
 h3,
+h4,
 p,
 dl,
-dd {
+dd,
+ul,
+ol {
   margin: 0;
 }
 
-h1 {
-  margin-top: 12px;
-  font-size: 1.375rem;
-  line-height: 1.25;
-}
-
-.versus {
-  font-weight: 400;
-}
-
-.label {
-  display: inline-block;
-  padding: 2px 8px;
-  border: 1px solid #8a5a00;
-  border-radius: 4px;
-  color: #6f4800;
-  font-size: 0.875rem;
-}
-
-.labels {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.connection {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.connection.live {
-  color: #12613a;
-}
-
-.connection.reconnecting {
-  color: #a31515;
-}
-
-.venue,
-.previous {
-  color: #4a574f;
-  font-size: 0.875rem;
-}
-
-footer {
-  margin-top: 24px;
-}
-
-footer a {
-  color: inherit;
-}
-
-.change {
-  margin-top: 8px;
-}
-
-.batting {
-  margin-top: 16px;
-}
-
-.score {
-  font-size: 3.5rem;
-  font-weight: 700;
-  line-height: 1.1;
-}
-
-.score,
-dd,
-.latest strong {
-  font-variant-numeric: tabular-nums;
-}
-
-dl {
-  display: flex;
-  gap: 32px;
-  margin-top: 8px;
-}
-
-dt {
-  color: #4a574f;
-  font-size: 0.875rem;
-}
-
-dd {
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-
-/* Room for three lines, so the over below rarely moves between balls. */
-.latest {
-  min-height: 116px;
-  margin: 24px 0 16px;
-  padding-top: 16px;
-  border-top: 1px solid #c5cec8;
-}
-
-h2 {
-  color: #4a574f;
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-
-.over {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0 16px;
+ul,
+ol {
   padding: 0;
   list-style: none;
 }
 
-.over li {
-  min-width: 36px;
-  padding: 4px 8px;
-  border: 1px solid #c5cec8;
-  border-radius: 4px;
-  background: #fff;
-  font-weight: 600;
-  text-align: center;
+h1 {
+  font-size: 1.125rem;
+  line-height: 1.3;
 }
 
-.over .wicket {
-  border-color: #a31515;
-  background: #a31515;
-  color: #fff;
+h2 {
+  font-size: 1.375rem;
+  line-height: 1.3;
+}
+
+h3 {
+  margin-bottom: 4px;
+  font-size: 1.0625rem;
+}
+
+h4 {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .hidden {
@@ -160,40 +109,229 @@ h2 {
   white-space: nowrap;
 }
 
+.muted {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .error {
-  margin-bottom: 12px;
-  color: #a31515;
+  color: var(--danger);
 }
 
-.account {
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #c5cec8;
+.label,
+.source {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
-.user,
-.actions {
+.label {
+  color: var(--notice);
+}
+
+.source {
+  color: var(--muted);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Page: one column, or two on a wide screen */
+
+.app {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 16px 24px;
+}
+
+header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 4px 16px;
+  padding: 8px 0;
+}
+
+main {
+  min-width: 0;
+  padding-top: 16px;
+}
+
+.view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
-.user span {
-  min-width: 0;
+/* The heading gets the focus, so its outline needs room. */
+.view > h2 {
+  justify-self: start;
+}
+
+.panel {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+footer {
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+footer a {
+  color: inherit;
+}
+
+/* ---- The live score and the views, always on screen */
+
+.pinned {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0 -16px;
+  padding: 8px 16px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.now {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
+.now .batting {
+  grid-column: 1 / -1;
+  grid-row: 2;
   overflow-wrap: anywhere;
 }
 
-summary,
+.total {
+  font-variant-numeric: tabular-nums;
+}
+
+.total strong {
+  margin-right: 4px;
+  font-size: 2rem;
+  line-height: 1.15;
+}
+
+.connection {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.connection.live {
+  color: var(--accent);
+}
+
+.connection.reconnecting {
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+nav {
+  margin: 4px -16px 0;
+}
+
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+nav li {
+  flex: 1 1 auto;
+}
+
+nav a {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  border-bottom: 3px solid transparent;
+  color: var(--text);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+nav a:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ---- Controls */
+
+input,
+select,
 button {
   min-height: 44px;
+  font: inherit;
+}
+
+input,
+select {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  background: var(--surface);
+  color: inherit;
+}
+
+button {
+  flex-shrink: 0;
+  min-width: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--on-accent);
   cursor: pointer;
 }
 
-summary {
-  padding: 10px 0;
-  color: #12613a;
-  font-weight: 600;
+button.other,
+button.example {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+button.example {
+  padding: 8px 12px;
+  text-align: left;
+}
+
+button.link {
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* Not see-through, which would make the text hard to read. */
+button[aria-disabled='true'] {
+  border: 1px dashed var(--control);
+  background: none;
+  color: var(--muted);
+  cursor: default;
+}
+
+button[aria-disabled='true']:not(.link, .example, .other) {
+  background: var(--surface);
 }
 
 form {
@@ -204,63 +342,280 @@ form {
 label {
   display: grid;
   gap: 4px;
+  min-width: 0;
   font-size: 0.875rem;
 }
 
-input,
-button {
-  font: inherit;
-}
-
-input {
-  min-height: 44px;
-  padding: 8px;
-  border: 1px solid #6b776f;
-  border-radius: 4px;
-  background: #fff;
+label input,
+label select {
   font-size: 1rem;
 }
 
-button {
+.actions,
+.user,
+.problem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.actions {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.problem {
+  justify-content: start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+/* ---- Account */
+
+.title {
   flex-shrink: 0;
-  padding: 8px 16px;
-  border: 1px solid #12613a;
-  border-radius: 4px;
-  background: #12613a;
-  color: #fff;
 }
 
-button.link {
-  border-color: transparent;
-  background: none;
-  color: #12613a;
-  text-decoration: underline;
+.account {
+  min-width: 0;
 }
 
-button[aria-disabled='true'] {
-  opacity: 0.7;
-  cursor: progress;
+/* The open form goes below the title, across the page. */
+header:has(details[open]) {
+  flex-wrap: wrap;
 }
 
-.panel {
-  margin-bottom: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #c5cec8;
+.account:has(details[open]) {
+  flex-basis: 100%;
 }
 
-.panel h2 {
-  margin-bottom: 4px;
-  color: #17211b;
-  font-size: 1.125rem;
+.user span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ---- Live and Replay */
+
+.versus {
+  font-weight: 400;
+}
+
+.score {
+  font-size: 3.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.score,
+.match dd,
+.latest strong,
+.commentary strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.match dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin-top: 8px;
+}
+
+dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.match dd {
+  font-size: 1.25rem;
   font-weight: 600;
 }
 
-h3 {
+/* Room for three lines, so the over below rarely moves between balls. */
+.latest {
+  min-height: 116px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.change {
+  margin-top: 8px;
+}
+
+.over {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.over li {
+  min-width: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  font-weight: 600;
+  text-align: center;
+}
+
+.over .wicket {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.commentary,
+.messages,
+.answer {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+/* Each ball keeps room for its line, so that a line arriving late rarely moves the others. */
+.commentary {
+  height: 360px;
+  padding: 0 8px;
+  overflow-y: auto;
+  /* Commentary.tsx keeps the reader's place, in every browser. */
+  overflow-anchor: none;
+}
+
+.commentary li {
+  min-height: 72px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.replay {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px;
+  border: 2px dashed var(--replay);
+  border-radius: 4px;
+}
+
+.replay > .label {
+  justify-self: start;
+  border-color: var(--replay);
+  background: var(--replay);
+  color: var(--on-replay);
+}
+
+.replay > .change:empty {
+  display: none;
+}
+
+.controls {
+  display: grid;
+  gap: 12px;
+}
+
+.controls .row,
+.controls form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 12px;
+}
+
+/* The longest, "Innings 2, over 20", must fit at 360 px. */
+.controls form {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* ---- Tables */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+caption {
   margin-top: 12px;
-  color: #4a574f;
+  color: var(--muted);
   font-size: 0.875rem;
   font-weight: 600;
+  text-align: left;
 }
+
+th,
+td {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+}
+
+thead th {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+th.name {
+  width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+tbody th {
+  font-weight: 400;
+}
+
+.card .name .muted {
+  display: block;
+}
+
+.sums {
+  margin-top: 8px;
+}
+
+.sums div {
+  display: flex;
+  gap: 12px;
+  padding: 4px;
+}
+
+.sums dt {
+  flex: 0 0 48px;
+  font-size: 1rem;
+}
+
+.wickets li {
+  padding: 2px 4px;
+}
+
+.table {
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--page);
+}
+
+.own {
+  background: var(--own);
+}
+
+.own th {
+  font-weight: 700;
+}
+
+/* ---- Predict */
 
 .buckets {
   display: grid;
@@ -273,12 +628,6 @@ h3 {
   padding: 8px 4px;
 }
 
-.predictions {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .predictions li {
   display: flex;
   flex-wrap: wrap;
@@ -287,111 +636,20 @@ h3 {
   padding: 4px 0;
 }
 
-.muted {
-  color: #4a574f;
-  font-size: 0.875rem;
-}
-
-.table {
-  max-height: 400px;
-  overflow-y: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-th,
-td {
-  padding: 8px 6px;
-  border-bottom: 1px solid #c5cec8;
-  text-align: right;
-}
-
-thead th {
-  position: sticky;
-  top: 0;
-  background: #f3f5f2;
-  color: #4a574f;
-  font-size: 0.875rem;
-}
-
-th:nth-child(2) {
-  width: 100%;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-
-tbody th {
-  font-weight: 400;
-}
-
-.own {
-  background: #dcebe1;
-}
-
-.own th {
-  font-weight: 700;
-}
-
-/* Each ball keeps room for its line, so that a line arriving late rarely moves the others. */
-.commentary {
-  height: 360px;
-  margin-top: 8px;
-  padding: 0 8px;
-  overflow-y: auto;
-  /* Commentary.tsx keeps the reader's place, in every browser. */
-  overflow-anchor: none;
-  border: 1px solid #c5cec8;
-  border-radius: 4px;
-  background: #fff;
-}
-
-.commentary ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.commentary li {
-  min-height: 72px;
-  padding: 8px 0;
-  border-bottom: 1px solid #c5cec8;
-  overflow-wrap: anywhere;
-}
-
-.commentary strong {
-  font-variant-numeric: tabular-nums;
-}
-
-.source {
-  padding: 1px 6px;
-  border: 1px solid #6b776f;
-  border-radius: 4px;
-  color: #4a574f;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
+/* ---- Chat and Ask */
 
 .messages {
-  max-height: 320px;
-  margin: 8px 0;
+  max-height: clamp(200px, 45vh, 520px);
   padding: 8px;
   overflow-y: auto;
-  border: 1px solid #c5cec8;
-  border-radius: 4px;
-  background: #fff;
 }
 
 .messages p {
   padding: 4px 0;
-  overflow-wrap: anywhere;
 }
 
 .messages time {
-  color: #4a574f;
+  color: var(--muted);
   font-size: 0.875rem;
 }
 
@@ -401,132 +659,70 @@ tbody th {
   unicode-bidi: isolate;
 }
 
-.chat-form,
-.ask-form {
-  margin: 8px 0;
-}
-
-.chat-form .error,
-.ask-form .error {
-  margin: 0;
-}
-
-.chat-form button[aria-disabled='true'],
-.ask-form button[aria-disabled='true'] {
-  cursor: default;
-}
-
 .examples {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-button.example {
-  padding: 8px 12px;
-  background: #fff;
-  color: #12613a;
-}
-
 .answer {
   padding: 8px;
-  overflow-wrap: anywhere;
-  border: 1px solid #c5cec8;
-  border-radius: 4px;
-  background: #fff;
 }
 
-.views {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 12px;
-}
+/* ---- Wide screens: the score and the views on the left, the chosen view on the right */
 
-.views button[aria-pressed='false'],
-.controls button.other {
-  background: #fff;
-  color: #12613a;
-}
+@media (min-width: 900px) {
+  html {
+    scroll-padding-top: 16px;
+  }
 
-.pinned {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin: 12px -16px 0;
-  padding: 8px 16px;
-  border-bottom: 1px solid #c5cec8;
-  background: #fff;
-}
+  .app {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    column-gap: 40px;
+    max-width: 1120px;
+    padding: 0 24px 24px;
+  }
 
-.pinned p {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
+  header,
+  footer {
+    grid-column: 1 / -1;
+  }
 
-.pinned button {
-  padding: 8px 12px;
-}
+  .pinned {
+    align-self: start;
+    top: 16px;
+    max-height: calc(100vh - 32px);
+    margin: 16px 0 0;
+    padding: 16px;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
 
-/* Keeps whatever gets the focus out from under the pinned score. */
-html:has(.pinned) {
-  scroll-padding-top: 100px;
-}
+  .total strong {
+    display: block;
+    font-size: 3.5rem;
+  }
 
-.replay {
-  margin: 16px 0;
-  padding: 12px;
-  border: 2px dashed #5b3a8c;
-  border-radius: 4px;
-}
+  nav {
+    margin: 16px 0 0;
+  }
 
-.replay .label {
-  border-color: #5b3a8c;
-  background: #5b3a8c;
-  color: #fff;
-  font-weight: 600;
-}
+  nav ul {
+    display: grid;
+  }
 
-.controls {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
-}
+  nav a {
+    justify-content: start;
+    padding: 4px 12px;
+    border-bottom: 0;
+    border-left: 3px solid transparent;
+    font-size: 1rem;
+  }
 
-.controls form,
-.controls .row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: end;
-  gap: 12px;
-}
-
-/* The longest, "Innings 2, over 20", must fit at 360 px. */
-.controls form {
-  grid-template-columns: 1fr auto;
-}
-
-.controls button[aria-disabled='true'] {
-  cursor: default;
-}
-
-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 8px;
-  border: 1px solid #6b776f;
-  border-radius: 4px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-}
-
-:focus-visible {
-  outline: 3px solid #1a5fb4;
-  outline-offset: 2px;
+  nav a[aria-current] {
+    border-left-color: var(--accent);
+    background: var(--own);
+  }
 }

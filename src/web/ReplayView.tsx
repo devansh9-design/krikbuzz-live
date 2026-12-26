@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Commentary } from './Commentary.js';
+import { LoadError } from './LoadError.js';
 import { SPEEDS, type OverName, type Replay, type ReplayState, type Speed } from './replay.js';
 import { BallNow, CurrentOver, Scoreboard } from './Score.js';
 
@@ -8,33 +9,31 @@ interface Props {
   player: Replay;
   /** It is the match being played live now. */
   isCurrent: boolean;
+  /** Starts a replay of the match being played live now. */
+  onCurrent(): void;
 }
 
 /** Only its status is announced, never the balls: they are read when the user goes to them. */
-export function ReplayView({ replay, player, isCurrent }: Props) {
+export function ReplayView({ replay, player, isCurrent, onCurrent }: Props) {
   const { ball, score, loading, error } = replay;
   const status = useRef<HTMLParagraphElement>(null);
 
-  function retry(): void {
-    player.retry();
-    // The button that was pressed is about to go.
-    status.current?.focus();
-  }
-
   return (
-    <section className="replay" aria-label="Replay">
+    <div className="replay">
       <p className="label">Replay: {isCurrent ? 'current match' : 'earlier match'}</p>
-      {ball && <Scoreboard match={score} />}
+      {ball && <Scoreboard match={score} withScore />}
       <p ref={status} role="status" className="change" tabIndex={-1}>
         {statusOf(replay)}
       </p>
       {error && (
-        <div role="alert">
-          <p className="error">{error}</p>
-          <button type="button" onClick={retry}>
-            Try again
-          </button>
-        </div>
+        <LoadError
+          text={error}
+          onRetry={() => {
+            player.retry();
+            // The button that was pressed is about to go.
+            status.current?.focus();
+          }}
+        />
       )}
       <div className="controls">
         {ball && <Controls replay={replay} player={player} />}
@@ -46,12 +45,25 @@ export function ReplayView({ replay, player, isCurrent }: Props) {
         >
           {loading === 'earlier' ? 'Loading…' : 'Earlier match'}
         </button>
+        {!isCurrent && (
+          <button
+            type="button"
+            className="other"
+            onClick={() => {
+              onCurrent();
+              // This button goes too.
+              status.current?.focus();
+            }}
+          >
+            Current match
+          </button>
+        )}
         {replay.startSeq === 1 && <p className="muted">This is the first match. There is no earlier one.</p>}
       </div>
       {ball && <BallNow title="This ball" ball={ball} match={score} isLive={false} />}
       {ball && <CurrentOver balls={replay.over} />}
       {ball && <Commentary balls={replay.recent} />}
-    </section>
+    </div>
   );
 }
 
@@ -66,7 +78,7 @@ function statusOf({ loading, error, ball, hasStopped, isComplete }: ReplayState)
     : 'The replay reached the latest ball and stopped. New balls join the end.';
 }
 
-function Controls({ replay, player }: Omit<Props, 'isCurrent'>) {
+function Controls({ replay, player }: Pick<Props, 'replay' | 'player'>) {
   const { position, total, isPlaying, speed } = replay;
   return (
     <>

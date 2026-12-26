@@ -24,6 +24,7 @@ export function Account() {
           </span>
           <button
             type="button"
+            className="other"
             onClick={() => {
               clearSession();
               moveFocus();

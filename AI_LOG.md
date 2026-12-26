@@ -1065,3 +1065,47 @@ The calibration is live: I pushed it as `f53bc5f`, with no Cricsheet files stage
 Two gaps in play, neither of which lost a ball:
 - One gap was 3.06 s, just over the 3 s limit, about when I pushed. I didn't look into the cause.
 - Play had also stopped for about an hour until my first request, most likely because the free server was asleep. If the demo should stay live, it needs the outside monitor described in SPEC section 1.
+
+## 26 Dec 2026, mobile interface, scorecard and accessibility
+
+**Prompt**
+
+````text
+Read SPEC.md 3.12 and M7's parts of section 8, then src/web. SPEC.md is the source of truth.
+
+Build only this: I open the site on a phone → the live score is always visible, and I can move between Live, Replay, Scorecard, Predict, Chat and Ask with one tap.
+
+1. Navigation: six views with the score pinned above them. Switching views never reconnects the WebSocket, reloads data or loses typed text or a prediction. The address (#chat) opens that view, and the browser's Back button works. On wide screens, use the space for two columns.
+2. Scorecard, missing today: for both innings, batting (runs, balls, 4s, 6s, strike rate, how out), extras, total, fall of wickets, and bowling (overs, runs, wickets, economy). Work it out in the browser from the current match's balls with one pure shared function that follows SPEC 3.7. It updates with each ball. No server changes.
+3. Look: one clear, consistent style in plain CSS. Easy-to-read score, 44 px touch targets, visible focus, contrast of at least 4.5:1, light and dark by device setting, and reduced motion respected. No new fonts, images or UI library.
+4. Accessibility: correct headings and landmarks, focus handled when views change, real table headers, nothing shown by colour alone. Screen readers must not be flooded: announce wickets, results and connection changes, not every ball.
+5. Every view has loading, empty, error with retry, and reconnecting states. Add whatever is missing.
+
+DO NOT BUILD: offline mode, install prompt, notifications, settings, charts or animations. If something seems missing, tell me.
+
+TESTS: scorecard against a separate count for 200 simulated matches, including byes, wides, no-balls, run-outs, ties and an innings in progress; view changes keep the socket and typed text; an automated axe check on every view, logged in and out.
+
+FINISH: all tests and the build. Check every view in the browser at 360 px and desktop width, and by keyboard only. Update README, ARCHITECTURE and AI_LOG, and mark M7 "In progress". Don't commit or push. Short summary only, with anything I should check on my phone.
+````
+
+**Response**
+
+The six views work: the live score and tabs stay on screen, and each view is one tap away. The build passes, and so do all 977 tests. In the full run, two new browser tests failed because they checked the page too soon after a tap. I fixed those tests and ran that file four more times without a failure, but didn't repeat the full run. Nothing is committed or live.
+
+- **Views:** switching keeps the connection, loaded data, typed text and predictions. `#chat` and the Back button work. On wide screens, the score and tabs are on the left and the view is on the right.
+- **Scorecard:** it matches a separate count for 200 simulated matches, including innings in progress.
+- **Accessibility:** axe finds no problems in any view, at 360 and 1280 px, light and dark, logged in and out. I also used every view by keyboard alone.
+- **Screen readers:** they hear wickets, results and connection changes. New chat messages are also read out, but only while Chat is open.
+- **Replay:** it now pauses when you leave it and continues when you return. So I replaced "Back to Live" with the Live tab, and added a "Current match" button for when you're watching an earlier match.
+
+The new tests need Edge or Chrome installed, and add two developer-only packages, `axe-core` and `playwright-core`. My checks left a few test accounts and one chat message in your local development database.
+
+**Check on your phone, once it's deployed**
+- With the keyboard open in Chat and Ask, can you still see the score and what you type?
+- Do all six tabs fit on one row, including with larger text?
+- Does it follow your phone's dark mode, and is the score readable outdoors?
+- With TalkBack or VoiceOver on, do you hear wickets but not every ball?
+
+**Missing, for you to decide**
+- A finished match's scorecard disappears as soon as the next match starts. You can still watch that match in Replay, but without a scorecard.
+- A new batter appears on the scorecard only from their first ball at the crease, because the balls don't say who is coming in.

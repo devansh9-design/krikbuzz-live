@@ -15,6 +15,8 @@ export interface FeedView {
   latest: Ball | null;
   /** The balls of the latest ball's over, oldest first. */
   over: Ball[];
+  /** Every ball of the match on screen so far, oldest first. */
+  balls: readonly Ball[];
 }
 
 export interface FeedState {
@@ -52,6 +54,8 @@ export interface FeedOptions {
 }
 
 export interface Feed {
+  /** After an error, tries again now instead of waiting. */
+  retry(): void;
   stop(): void;
 }
 
@@ -63,6 +67,7 @@ export function startFeed(options: FeedOptions): Feed {
   let board: Scoreboard = newScoreboard();
   let latest: Ball | null = null;
   let over: Ball[] = [];
+  let matchBalls: readonly Ball[] = [];
 
   /** The last good seq: every ball up to here has been counted. */
   let lastSeq = 0;
@@ -74,6 +79,8 @@ export function startFeed(options: FeedOptions): Feed {
   let socket: WebSocket | null = null;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The load that failed and is waiting to be repeated. */
+  let failedLoad: (() => void) | null = null;
   let detailsTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let wasLost = false;
@@ -84,6 +91,7 @@ export function startFeed(options: FeedOptions): Feed {
       match: { ...match, ...scoreFields(board), battingTeam: battingTeam(match), lastSeq },
       latest,
       over,
+      balls: matchBalls,
     };
     state = { ...state, ...change, view };
     onChange(state);
@@ -104,6 +112,7 @@ export function startFeed(options: FeedOptions): Feed {
     match = details;
     board = newScoreboard();
     over = [];
+    matchBalls = [];
     next = null;
     balls.forEach(count);
   }
@@ -112,10 +121,13 @@ export function startFeed(options: FeedOptions): Feed {
     const sameOver = latest?.over === ball.over && latest.innings === ball.innings;
     board = addBall(board, ball);
     over = sameOver && over.length > 0 ? [...over, ball] : [ball];
+    matchBalls = [...matchBalls, ball];
     latest = ball;
   }
 
   async function open(): Promise<void> {
+    clearTimeout(timer);
+    failedLoad = null;
     try {
       let details: Match;
       let balls: Ball[];
@@ -137,6 +149,7 @@ export function startFeed(options: FeedOptions): Feed {
     } catch (error) {
       if (stopped) return;
       show({ error: `${messageOf(error)} Trying again…` });
+      failedLoad = () => void open();
       timer = setTimeout(open, delay(failures++));
     }
   }
@@ -219,6 +232,7 @@ export function startFeed(options: FeedOptions): Feed {
   /** The final score and result stay on screen until the new match's details arrive. */
   async function loadNextMatch(failed = 0): Promise<void> {
     clearTimeout(detailsTimer);
+    failedLoad = null;
     const wanted = next?.startSeq;
     try {
       const details = await getMatch(origin);
@@ -230,13 +244,17 @@ export function startFeed(options: FeedOptions): Feed {
     } catch (error) {
       if (stopped || next?.startSeq !== wanted) return;
       show({ error: `${messageOf(error)} Trying again…` });
-      detailsTimer = setTimeout(() => void loadNextMatch(failed + 1), delay(failed));
+      failedLoad = () => void loadNextMatch(failed + 1);
+      detailsTimer = setTimeout(failedLoad, delay(failed));
     }
   }
 
   void open();
 
   return {
+    retry() {
+      failedLoad?.();
+    },
     stop() {
       stopped = true;
       clearTimeout(timer);

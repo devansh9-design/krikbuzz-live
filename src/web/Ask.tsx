@@ -12,11 +12,10 @@ export function Ask({ matchId }: { matchId: string }) {
   // Kept here, so that a login that expires meanwhile doesn't lose the text.
   const [draft, setDraft] = useState('');
   return (
-    <section aria-labelledby="ask-title" className="panel">
-      <h2 id="ask-title">Ask the match</h2>
-      {session ? <AskForm draft={draft} setDraft={setDraft} matchId={matchId} /> : <p>Log in to ask</p>}
+    <>
+      {session ? <AskForm draft={draft} setDraft={setDraft} matchId={matchId} /> : <p>Log in at the top of the page to ask about this match.</p>}
       <AiNotice id="ask-notice" what="Questions" />
-    </section>
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Ball } from '../shared/types.js';
 import { Account } from './Account.js';
 import { Ask } from './Ask.js';
@@ -6,34 +6,40 @@ import { Chat } from './Chat.js';
 import { Commentary } from './Commentary.js';
 import { startCommentary, type CommentaryFeed } from './commentary-feed.js';
 import { NO_CHAT, startChat, type ChatFeed } from './chat-feed.js';
-import { startFeed, type FeedState, type FeedView } from './feed.js';
+import { startFeed, type Feed, type FeedState, type FeedView } from './feed.js';
+import { LoadError } from './LoadError.js';
+import { Pinned } from './Pinned.js';
 import { Predictions } from './Predictions.js';
 import { startReplay, type Replay, type ReplayState } from './replay.js';
 import { ReplayView } from './ReplayView.js';
 import { NO_RESULTS, startResults, type Results } from './results.js';
 import { BallNow, CurrentOver, Scoreboard } from './Score.js';
+import { Scorecard } from './Scorecard.js';
+import { useView, VIEWS, type ViewId } from './views.js';
 
+const TITLES: Record<ViewId, string> = {
+  live: 'Live', replay: 'Replay', scorecard: 'Scorecard', predict: 'Predict', chat: 'Chat', ask: 'Ask the match',
+};
+
+/** The feeds start here, above the views, so changing the view can't restart them. */
 export function App() {
-  const [{ view, connection, error }, setState] = useState<FeedState>({
-    view: null,
-    connection: null,
-    error: null,
-  });
-
+  const current = useView();
+  const [state, setState] = useState<FeedState>({ view: null, connection: null, error: null });
+  const { view, error } = state;
+  const feed = useRef<Feed | null>(null);
   const [results, setResults] = useState(NO_RESULTS);
   const loader = useRef<Results | null>(null);
   const [chat, setChat] = useState(NO_CHAT);
   const chatFeed = useRef<ChatFeed | null>(null);
   const [lastBalls, setLastBalls] = useState<Ball[]>([]);
   const commentaryFeed = useRef<CommentaryFeed | null>(null);
-  /** Null in the live view. The feed above runs in both, and never knows which one is shown. */
+  /** Null until the Replay view is first opened. The live feed never knows about it. */
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const player = useRef<Replay | null>(null);
-  const liveButton = useRef<HTMLButtonElement>(null);
 
-  function openReplay(): void {
-    if (player.current || !view) return;
-    player.current = startReplay({ origin: window.location.origin, match: view.match, onChange: setReplay });
+  function openReplay({ match }: FeedView): void {
+    player.current?.stop();
+    player.current = startReplay({ origin: window.location.origin, match, onChange: setReplay });
   }
 
   function closeReplay(): void {
@@ -47,7 +53,7 @@ export function App() {
     chatFeed.current = startChat({ origin, matchId: 'demo', onChange: setChat });
     commentaryFeed.current = startCommentary({ origin, matchId: 'demo', onChange: setLastBalls });
     let hasOpened = false;
-    const feed = startFeed({
+    feed.current = startFeed({
       origin,
       onChange: setState,
       onConnected() {
@@ -77,7 +83,8 @@ export function App() {
       },
     });
     return () => {
-      feed.stop();
+      feed.current?.stop();
+      feed.current = null;
       loader.current?.stop();
       loader.current = null;
       chatFeed.current?.stop();
@@ -88,92 +95,111 @@ export function App() {
     };
   }, []);
 
+  const isReplayShown = current === 'replay';
+  const hasView = view !== null;
+  const hasReplay = replay !== null;
+  useEffect(() => {
+    if (isReplayShown && view && !player.current) openReplay(view);
+    player.current?.setShown(isReplayShown);
+    // Only what decides whether to open one, so not every ball.
+  }, [isReplayShown, hasView, hasReplay]);
+
+  const contents: Record<ViewId, (view: FeedView) => ReactNode> = {
+    live: (view) => (
+      <>
+        <Scoreboard match={view.match} withScore={false} />
+        <BallNow title="Latest ball" ball={view.latest} match={view.match} isLive />
+        {view.over.length > 0 && <CurrentOver balls={view.over} />}
+        <Commentary balls={lastBalls} />
+        {view.match.lastResult && !view.latest?.result && (
+          <p className="muted">Previous match: {view.match.lastResult}</p>
+        )}
+      </>
+    ),
+    replay: (view) =>
+      replay && player.current ? (
+        <ReplayView
+          replay={replay}
+          player={player.current}
+          isCurrent={replay.startSeq === view.match.matchStartSeq}
+          onCurrent={() => openReplay(view)}
+        />
+      ) : (
+        <p role="status">Loading the match…</p>
+      ),
+    scorecard: (view) => <Scorecard view={view} />,
+    predict: (view) => (
+      <Predictions
+        view={view}
+        results={results}
+        onRetry={() => loader.current?.reload()}
+        onSaved={(prediction) => loader.current?.add(prediction)}
+        onRefused={() => loader.current?.reload()}
+      />
+    ),
+    chat: (view) => (
+      <Chat
+        chat={chat}
+        matchId={view.match.id}
+        isShown={current === 'chat'}
+        onRetry={() => chatFeed.current?.reload()}
+        onSent={(message) => chatFeed.current?.add(message)}
+      />
+    ),
+    ask: (view) => <Ask matchId={view.match.id} />,
+  };
+
   return (
-    <main>
-      <Account />
-      <div className="labels">
-        <p className="label">Simulated match</p>
-        <p role="status" className={`connection ${connection ?? ''}`}>
-          {connection === 'live' && 'Live'}
-          {connection === 'reconnecting' && 'Reconnecting'}
-        </p>
-      </div>
-      {view && (
-        <div className="views" role="group" aria-label="View">
-          <button ref={liveButton} type="button" aria-pressed={!replay} onClick={closeReplay}>
-            Live
-          </button>
-          <button type="button" aria-pressed={replay !== null} onClick={openReplay}>
-            Replay
-          </button>
+    <div className="app">
+      <header>
+        <div className="title">
+          <h1>Krikbuzz Live</h1>
+          <p className="label">Simulated match</p>
         </div>
-      )}
-      {view && replay && (
-        <PinnedScore
-          view={view}
-          isLive={connection === 'live'}
-          onBack={() => {
-            closeReplay();
-            // The button that was pressed is gone.
-            liveButton.current?.focus();
-          }}
-        />
-      )}
-      {view && replay && player.current && (
-        <ReplayView replay={replay} player={player.current} isCurrent={replay.startSeq === view.match.matchStartSeq} />
-      )}
-      {view && !replay && <Scoreboard match={view.match} />}
-      {view && !replay && <BallNow title="Latest ball" ball={view.latest} match={view.match} isLive />}
-      {view && !replay && view.over.length > 0 && <CurrentOver balls={view.over} />}
-      {!replay && lastBalls.length > 0 && <Commentary balls={lastBalls} />}
-      {!view && !error && <p role="status">Loading match…</p>}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {view && (
-        <Predictions
-          view={view}
-          results={results}
-          onSaved={(prediction) => loader.current?.add(prediction)}
-          onRefused={() => loader.current?.reload()}
-        />
-      )}
-      {view && <Ask matchId={view.match.id} />}
-      {view && <Chat chat={chat} matchId={view.match.id} onSent={(message) => chatFeed.current?.add(message)} />}
-      {view?.match.lastResult && !view.latest?.result && (
-        <p className="previous">Previous match: {view.match.lastResult}</p>
-      )}
-      <footer className="previous">
+        <Account />
+      </header>
+      <Pinned feed={state} current={current} />
+      <main>
+        {/* All of them stay on the page, hidden, so that nothing typed or loaded is lost. */}
+        {VIEWS.map(({ id }) => (
+          <View key={id} id={id} isShown={id === current}>
+            {id === current && error && <LoadError text={error} onRetry={() => feed.current?.retry()} />}
+            {id === current && !view && !error && <p role="status">Loading the match…</p>}
+            {view && contents[id](view)}
+          </View>
+        ))}
+      </main>
+      <footer>
         Simulation calibrated with data from <a href="https://cricsheet.org">Cricsheet</a>,{' '}
         <a href="https://opendatacommons.org/licenses/by/1-0/">ODC-By 1.0</a>
       </footer>
-    </main>
+    </div>
   );
 }
 
-/** The live score during a replay. Not a live region, because it changes with every ball. */
-function PinnedScore({ view: { match, latest }, isLive, onBack }: { view: FeedView; isLive: boolean; onBack: () => void }) {
+function View({ id, isShown, children }: { id: ViewId; isShown: boolean; children: ReactNode }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  /** What was shown last. The view that the page opens with leaves the focus alone. */
+  const wasShown = useRef<boolean | null>(null);
+
+  useLayoutEffect(() => {
+    const isChange = wasShown.current === false && isShown;
+    wasShown.current = isShown;
+    if (!isShown) return;
+    document.title = `${TITLES[id]} | Krikbuzz Live`;
+    if (!isChange) return;
+    window.scrollTo(0, 0);
+    // Keyboard and screen-reader users go on from the new view.
+    heading.current!.focus({ preventScroll: true });
+  }, [id, isShown]);
+
   return (
-    <section className="pinned" aria-label="Live score">
-      <p>
-        <span className={`connection ${isLive ? 'live' : 'reconnecting'}`}>{isLive ? 'Live' : 'Reconnecting'}</span>{' '}
-        {latest?.result ? (
-          `${latest.result}. The next match is starting.`
-        ) : (
-          <>
-            {match.battingTeam}{' '}
-            <strong>
-              {match.score}/{match.wickets}
-            </strong>{' '}
-            ({match.overs}){match.target !== null && `, target ${match.target}`}
-          </>
-        )}
-      </p>
-      <button type="button" onClick={onBack}>
-        Back to Live
-      </button>
+    // Not "chat" alone: the browser would scroll to it by itself.
+    <section id={`view-${id}`} className="view" aria-labelledby={`title-${id}`} hidden={!isShown}>
+      <h2 ref={heading} id={`title-${id}`} tabIndex={-1}>
+        {TITLES[id]}
+      </h2>
+      {children}
     </section>
   );
 }

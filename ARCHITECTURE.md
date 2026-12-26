@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form and Replay view, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the page with its six views and login form, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -27,7 +27,7 @@ flowchart LR
   PIPE <-->|state in, one delivery out| SIM
   PIPE -->|one transaction| D[(Postgres)]
   PIPE -->|after commit| HUB[WebSocket hub]
-  HUB --> APP[Web app: Live and Replay]
+  HUB --> APP[Web app: six views]
   APP --> API[REST API]
   API --> D
   API --> AI[Gemini, local fallback]
@@ -138,7 +138,16 @@ Replay is only a second view in the browser (`src/web/replay.ts` and `src/web/Re
 3. The score at any position is worked out by `src/shared/scoreboard.ts` from the first ball up to that one, so jumping to an over needs no request.
 4. An earlier match ends just before the replayed one starts. The replay reads backwards from there until it finds the `result` before that match.
 
-After a reconnect, the feed recovers from its own last `seq`, and the replay rereads only its lines that are missing. If the database was restored, the page returns to Live, because the replayed balls may be gone.
+After a reconnect, the feed recovers from its own last `seq`, and the replay rereads only its lines that are missing. If the database was restored, the replay starts again with the current match, because the replayed balls may be gone. While another view is open, a replay's timer stops.
+
+## How the views fit together
+
+- **One set of feeds.** `src/web/App.tsx` starts the WebSocket, chat, results and commentary once, above all six views. Changing the view can't restart them.
+- **The address decides** which view shows (`src/web/views.ts`), so links and Back need no router library.
+- **Hidden, not removed.** All views stay on the page with the `hidden` attribute. That keeps typed text and state, at the cost of rendering views nobody sees, which is small at one ball every 2.5 s.
+- **The scorecard** is a pure function, `src/shared/scorecard.ts`. It counts the feed's balls again after each one, at most about 250, and takes its totals from the same rules as the live score.
+- **Focus** moves to the new view's heading. The page's one announcement line (`src/web/announcement.ts`) changes only for wickets and results.
+- **Colours** are CSS variables in one place, with a second set for dark devices.
 
 ## Accounts and roles
 
@@ -188,6 +197,7 @@ A **match cycle** is one complete T20 match inside the permanent `demo` match ce
 | `since=0` returns the full history | Follows the brief exactly | Large downloads that could use up Render's 5 GB monthly bandwidth |
 | Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target of 95% within 40 s was **missed** on the live link on 26 Dec: 83.0% |
 | Replay runs only in the browser | One fan's replay can't affect another | The browser must load the older balls |
+| Six views in one page, no router | Switching is instant and loses nothing | Every view is rendered, even when hidden |
 | Everything free | No cost | The server can sleep or restart, and AI coverage of every ball isn't guaranteed |
 
 ## What breaks first at 100,000 fans

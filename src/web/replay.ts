@@ -69,6 +69,8 @@ export interface Replay {
   earlier(): void;
   /** Repeats the load that failed. */
   retry(): void;
+  /** While its view is hidden, a replay that is playing waits, then goes on from the same ball. */
+  setShown(isShown: boolean): void;
   /** Live balls, in order. */
   add(balls: readonly Ball[]): void;
   update(event: CommentaryEvent): void;
@@ -86,6 +88,7 @@ export function startReplay(options: ReplayOptions): Replay {
   let position = 0;
   let isPlaying = false;
   let hasStopped = false;
+  let isShown = true;
   let speed: Speed = 1;
 
   let loading: ReplayState['loading'] = null;
@@ -141,7 +144,7 @@ export function startReplay(options: ReplayOptions): Replay {
       hasStopped = balls.length > 0;
       isPlaying = false;
     }
-    if (isPlaying) timer = setTimeout(() => moveTo(position + 1), ballMs / speed);
+    if (isPlaying && isShown) timer = setTimeout(() => moveTo(position + 1), ballMs / speed);
     show();
   }
 
@@ -247,6 +250,11 @@ export function startReplay(options: ReplayOptions): Replay {
     retry() {
       if (failed === 'match') void loadMatch();
       else if (failed === 'earlier') void loadEarlier();
+    },
+    setShown(shown) {
+      if (shown === isShown) return;
+      isShown = shown;
+      if (isPlaying) moveTo(position);
     },
     add(more) {
       // After a failed load, the retry gets these too: every ball is saved before it is sent.
