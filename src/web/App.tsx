@@ -3,6 +3,8 @@ import { oversAfter } from '../shared/rules.js';
 import type { Ball, Match } from '../shared/types.js';
 import { Account } from './Account.js';
 import { Chat } from './Chat.js';
+import { Commentary } from './Commentary.js';
+import { startCommentary, type CommentaryFeed } from './commentary-feed.js';
 import { NO_CHAT, startChat, type ChatFeed } from './chat-feed.js';
 import { startFeed, type FeedState } from './feed.js';
 import { Predictions } from './Predictions.js';
@@ -19,10 +21,14 @@ export function App() {
   const loader = useRef<Results | null>(null);
   const [chat, setChat] = useState(NO_CHAT);
   const chatFeed = useRef<ChatFeed | null>(null);
+  const [lastBalls, setLastBalls] = useState<Ball[]>([]);
+  const commentaryFeed = useRef<CommentaryFeed | null>(null);
 
   useEffect(() => {
     const { origin } = window.location;
     chatFeed.current = startChat({ origin, matchId: 'demo', onChange: setChat });
+    commentaryFeed.current = startCommentary({ origin, matchId: 'demo', onChange: setLastBalls });
+    let hasOpened = false;
     const feed = startFeed({
       origin,
       onChange: setState,
@@ -31,8 +37,15 @@ export function App() {
         else loader.current = startResults({ origin, matchId: 'demo', onChange: setResults });
       },
       onOverEnd: () => loader.current?.reloadSoon(),
-      onOpen: () => chatFeed.current?.reload(),
+      onOpen() {
+        chatFeed.current?.reload();
+        // The first connection follows straight after loading the balls, so it has missed nothing.
+        if (hasOpened) commentaryFeed.current?.reload();
+        hasOpened = true;
+      },
       onChat: (message) => chatFeed.current?.add(message),
+      onBalls: (balls, isStart) => commentaryFeed.current?.add(balls, isStart),
+      onCommentary: (event) => commentaryFeed.current?.update(event),
     });
     return () => {
       feed.stop();
@@ -40,6 +53,8 @@ export function App() {
       loader.current = null;
       chatFeed.current?.stop();
       chatFeed.current = null;
+      commentaryFeed.current?.stop();
+      commentaryFeed.current = null;
     };
   }, []);
 
@@ -56,6 +71,7 @@ export function App() {
       {view && <Scoreboard match={view.match} />}
       {view && <LatestBall ball={view.latest} match={view.match} />}
       {view && view.over.length > 0 && <CurrentOver balls={view.over} />}
+      {lastBalls.length > 0 && <Commentary balls={lastBalls} />}
       {!view && !error && <p role="status">Loading match…</p>}
       {error && (
         <p className="error" role="alert">

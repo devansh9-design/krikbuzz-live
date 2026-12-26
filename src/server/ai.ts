@@ -17,13 +17,24 @@ export interface Question {
   /** JSON Schema of the answer. */
   schema: object;
   timeoutMs: number;
+  /** The most the answer may use, thinking included. Default 512. */
+  maxOutputTokens?: number;
+  /**
+   * Asked just before sending, once the limits a minute allow it. If it says no, nothing is
+   * sent, and the reason is "day_limit". It must not throw.
+   */
+  confirm?(): Promise<boolean>;
+  /** Gives up at once, with the reason "stopped". */
+  signal?: AbortSignal;
 }
 
-export type AiFailure = QuotaRefusal | 'no_key' | 'timeout' | 'error' | 'unreadable';
+export type AiFailure = QuotaRefusal | 'no_key' | 'timeout' | 'error' | 'unreadable' | 'stopped';
 
 export type AiReply = {
   /** Input and output tokens together, if Gemini said. */
   tokens?: number;
+  /** Input tokens alone. The rest are output, thinking included. */
+  inputTokens?: number;
 } & (
   | { outcome: 'answered'; /** Parsed, but not checked against the schema. */ answer: unknown }
   | { outcome: 'refused'; /** Gemini's own safety filter stopped it. */ }
@@ -45,7 +56,7 @@ export interface AiOptions {
 
 const GOOGLE = 'https://generativelanguage.googleapis.com';
 /** Enough for a short answer, and for the little thinking that MINIMAL still allows. */
-const MAX_OUTPUT_TOKENS = 512;
+const DEFAULT_OUTPUT_TOKENS = 512;
 /** Used when Google says "too many requests" without saying for how long. */
 const DEFAULT_WAIT_MS = 60_000;
 const SAFETY_REASONS = ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST'];
@@ -57,7 +68,7 @@ export function createAi({ settings, quota, onFailure, baseUrl = GOOGLE }: AiOpt
   const url = `${baseUrl}/v1beta/models/${settings.model}:generateContent`;
 
   return {
-    async ask({ feature, instructions, input, schema, timeoutMs }) {
+    async ask({ feature, instructions, input, schema, timeoutMs, maxOutputTokens = DEFAULT_OUTPUT_TOKENS, confirm, signal: stop }) {
       const body = JSON.stringify({
         systemInstruction: { parts: [{ text: instructions }] },
         contents: [{ role: 'user', parts: [{ text: input }] }],
@@ -65,18 +76,24 @@ export function createAi({ settings, quota, onFailure, baseUrl = GOOGLE }: AiOpt
           responseMimeType: 'application/json',
           responseJsonSchema: schema,
           thinkingConfig: { thinkingLevel: 'MINIMAL' },
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          maxOutputTokens,
         },
       });
       const place = quota.take(feature, estimateTokens(body));
       if (typeof place === 'string') return { outcome: 'failed', reason: place };
+      if (confirm && !(await confirm())) {
+        place.cancel();
+        return { outcome: 'failed', reason: 'day_limit' };
+      }
 
       const fail = (reason: AiFailure, status: number | null = null): AiReply => {
+        if (stop?.aborted) return { outcome: 'failed', reason: 'stopped' };
         onFailure?.(reason, status);
         return { outcome: 'failed', reason };
       };
       // It covers reading the reply too.
-      const signal = AbortSignal.timeout(timeoutMs);
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = stop ? AbortSignal.any([timeout, stop]) : timeout;
       let response: Response;
       let reply: unknown;
       try {
@@ -98,21 +115,21 @@ export function createAi({ settings, quota, onFailure, baseUrl = GOOGLE }: AiOpt
       if (!response.ok) return fail('error', response.status);
 
       const { promptFeedback, candidates, usageMetadata } = (reply ?? {}) as GeminiReply;
-      const tokens = usageMetadata?.totalTokenCount;
+      const used = { tokens: usageMetadata?.totalTokenCount, inputTokens: usageMetadata?.promptTokenCount };
       // The limit a minute counts input only.
       if (usageMetadata?.promptTokenCount) place.setTokens(usageMetadata.promptTokenCount);
       const candidate = candidates?.[0];
       const stoppedBy = promptFeedback?.blockReason ?? candidate?.finishReason ?? '';
-      if (SAFETY_REASONS.includes(stoppedBy)) return { outcome: 'refused', tokens };
+      if (SAFETY_REASONS.includes(stoppedBy)) return { outcome: 'refused', ...used };
       try {
         if (stoppedBy !== 'STOP') throw new Error('The answer is not complete');
         const text = candidate!.content!.parts!
           .filter((part) => !part.thought)
           .map((part) => part.text ?? '')
           .join('');
-        return { outcome: 'answered', answer: JSON.parse(text), tokens };
+        return { outcome: 'answered', answer: JSON.parse(text), ...used };
       } catch {
-        return { ...fail('unreadable', response.status), tokens };
+        return { ...fail('unreadable', response.status), ...used };
       }
     },
   };

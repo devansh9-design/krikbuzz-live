@@ -10,6 +10,9 @@ dist/
 .env.*
 !.env.example
 
+# What npm run trial:commentary saves
+trial-output/
+
 # Logs
 *.log
 npm-debug.log*

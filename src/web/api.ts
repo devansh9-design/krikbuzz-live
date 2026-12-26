@@ -68,8 +68,10 @@ export async function getMatch(origin: string): Promise<Match> {
   return matches[0];
 }
 
-export async function getBallsAfter(origin: string, id: string, since: number): Promise<Ball[]> {
-  return (await request<BallsResponse>(origin, `/api/matches/${id}/balls?since=${since}`)).balls;
+/** All of them, unless there is a limit. */
+export async function getBallsAfter(origin: string, id: string, since: number, limit?: number): Promise<Ball[]> {
+  const most = limit === undefined ? '' : `&limit=${limit}`;
+  return (await request<BallsResponse>(origin, `/api/matches/${id}/balls?since=${since}${most}`)).balls;
 }
 
 export const signUp = (origin: string, details: { email: string; password: string; name: string }) =>

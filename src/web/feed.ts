@@ -3,7 +3,7 @@
 
 import { addBall, newScoreboard, scoreFields, type Scoreboard } from '../shared/scoreboard.js';
 import { BALLS_PER_OVER } from '../shared/rules.js';
-import type { Ball, ChatEvent, ChatMessage, Match, OverResult } from '../shared/types.js';
+import type { Ball, ChatEvent, ChatMessage, CommentaryEvent, Match, OverResult } from '../shared/types.js';
 import { getBallsAfter, getMatch, messageOf } from './api.js';
 
 export const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
@@ -41,6 +41,13 @@ export interface FeedOptions {
    */
   onOpen?(): void;
   onChat?(message: ChatMessage): void;
+  /**
+   * Every ball once, in order: first those of the current match, with `isStart`, then each live
+   * one. If the page has to start again, `isStart` is true again.
+   */
+  onBalls?(balls: Ball[], isStart: boolean): void;
+  /** A line for a ball that may be older than those this page has. */
+  onCommentary?(event: CommentaryEvent): void;
   retryDelaysMs?: readonly number[];
 }
 
@@ -49,7 +56,7 @@ export interface Feed {
 }
 
 export function startFeed(options: FeedOptions): Feed {
-  const { origin, onChange, onConnected, onOverEnd, onOpen, onChat, retryDelaysMs = RETRY_DELAYS_MS } = options;
+  const { origin, onChange, onConnected, onOverEnd, onOpen, onChat, onBalls, onCommentary, retryDelaysMs = RETRY_DELAYS_MS } = options;
 
   let state: FeedState = { view: null, connection: null, error: null };
   let match: Match | null = null;
@@ -123,6 +130,7 @@ export function startFeed(options: FeedOptions): Feed {
       refusedSeq = null;
       failures = 0;
       show({ error: null });
+      onBalls?.(balls, true);
       // Every over that ends from here on is noticed in receive().
       onConnected?.();
       connect();
@@ -149,11 +157,12 @@ export function startFeed(options: FeedOptions): Feed {
     };
     current.onmessage = (event) => {
       if (socket !== current) return;
-      const message = JSON.parse(event.data as string) as Ball | OverResult | ChatEvent;
+      const message = JSON.parse(event.data as string) as Ball | OverResult | ChatEvent | CommentaryEvent;
       if (message.type === 'ball') receive(message);
       // The others have no seq, so they never affect which ball comes next.
       else if (message.type === 'over_result') onOverEnd?.();
       else if (message.type === 'chat') onChat?.(message.message);
+      else if (message.type === 'commentary') onCommentary?.(message);
     };
     // Also follows every failed attempt.
     current.onclose = () => {
@@ -187,6 +196,7 @@ export function startFeed(options: FeedOptions): Feed {
     refusedSeq = null;
     failures = 0;
     lastSeq = ball.seq;
+    onBalls?.([ball], false);
 
     if (next) next.balls.push(ball);
     else count(ball);

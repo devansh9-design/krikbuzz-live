@@ -6,6 +6,10 @@ import { createAiQuota, type AiLimits } from './ai-quota.js';
 import { createAi, NO_AI, type GeminiSettings } from './ai.js';
 import { buildApp, type AppOptions } from './app.js';
 import { countAiMessagesToday, openChat } from './chat.js';
+import { openCommentaryStore } from './commentary-store.js';
+import {
+  startCommentaryWorker, usageLimits, type CommentarySettings, type Worker, type WorkerTimes,
+} from './commentary-worker.js';
 import type { AuthSettings } from './config.js';
 import { createHub } from './hub.js';
 import { createLimit } from './limit.js';
@@ -20,6 +24,8 @@ export interface ServerOptions
   auth: AuthSettings;
   /** Without it, local rules alone check the chat. Tests set baseUrl to their own server. */
   gemini?: (GeminiSettings & AiLimits & { baseUrl?: string }) | null;
+  /** Without it, no ball gets a line. Tests may shorten its waits. */
+  commentary?: CommentarySettings & { times?: Partial<WorkerTimes> };
   port: number;
   /** Default: this computer only. */
   host?: string;
@@ -31,8 +37,10 @@ export interface RunningServer {
   stop(): Promise<void>;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
-  const { pool, auth, gemini, port, host = 'localhost', intervalMs, idleCheckMs, onTiming, ...appOptions } = options;
+  const { pool, auth, gemini, commentary, port, host = 'localhost', intervalMs, idleCheckMs, onTiming, ...appOptions } = options;
   const stores = await openStores(pool);
   // One limit for everything but the timers, so that the next ball never waits for a connection.
   const limit = createLimit();
@@ -61,7 +69,15 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     app.log.error('ADMIN_EMAIL belongs to a fan account, so there is no admin with that email. Nothing was changed.');
   }
   const onError = (error: unknown, message: string) => app.log.error({ err: error }, message);
-  const hub = createHub({ stores, onError, limit });
+  let worker: Worker | undefined;
+  const connections = new Map<MatchId, number>();
+  const hub = createHub({
+    stores, onError, limit,
+    onWatching(id, count) {
+      connections.set(id, count);
+      worker?.watching(id, count);
+    },
+  });
   app.server.on('upgrade', hub.upgrade);
   await app.listen({ port, host });
   // Only once the port is free, so a second copy started by mistake doesn't bowl.
@@ -81,10 +97,28 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     });
   }
 
+  if (commentary) {
+    const limits = gemini ? usageLimits(gemini.rpd, commentary.idleGapMs) : null;
+    if (limits && limits.scheduled * commentary.maxBatch < DAY_MS / intervalMs) {
+      app.log.warn('GEMINI_RPD and COMMENTARY_MAX_BATCH are too small for a line on every ball, so the queue will grow.');
+    }
+    worker = startCommentaryWorker({
+      store: openCommentaryStore(pool, limit),
+      gemini: limits && { ai, limits },
+      settings: commentary,
+      times: commentary.times,
+      publish: (id, lines) => void hub.publishCommentary(id, lines),
+      onError,
+      onGivenUp: (ball, reason) => app.log.warn({ ...ball, reason }, 'A ball keeps its fallback line: Gemini was rejected 5 times'),
+    });
+    // Anyone who connected before it started.
+    for (const [id, count] of connections) worker.watching(id, count);
+  }
+
   return {
     port: (app.server.address() as AddressInfo).port,
     async stop() {
-      await Promise.all([timers.demo?.stop(), timers.sandbox?.stop()]);
+      await Promise.all([timers.demo?.stop(), timers.sandbox?.stop(), worker?.stop()]);
       await hub.close();
       await app.close();
     },

@@ -85,8 +85,8 @@ function watch() {
   const socket = new WebSocket(url);
   socket.on('message', (data) => {
     const message = JSON.parse(String(data));
-    // Chat can arrive between a ball and its over_result.
-    if (message.type !== 'chat') messages.push(message);
+    // Chat and commentary can arrive between a ball and its over_result.
+    if (message.type === 'ball' || message.type === 'over_result') messages.push(message);
   });
   socket.on('error', () => undefined);
   return socket;

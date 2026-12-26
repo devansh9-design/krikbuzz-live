@@ -1,8 +1,8 @@
 // Keeps requests to Gemini within the free quota (SPEC 3.11, "Sharing the free quota" and
 // "Tracking"). Kept in memory: a restart counts today's requests again from the database.
 
-/** Of GEMINI_RPD. Commentary and Ask add theirs here when they are built. */
-const DAILY_SHARE = { chat: 0.35 } as const;
+/** Of GEMINI_RPD. Ask adds its share here when it is built. */
+const DAILY_SHARE = { chat: 0.35, commentary: 0.5 } as const;
 export type AiFeature = keyof typeof DAILY_SHARE;
 
 export interface AiLimits {
@@ -19,6 +19,8 @@ export type QuotaRefusal = 'day_limit' | 'minute_limit' | 'told_to_wait';
 export interface QuotaPlace {
   /** Replaces the estimate with the count from Gemini's reply. */
   setTokens(tokens: number): void;
+  /** The request was never sent, so it doesn't count. */
+  cancel(): void;
 }
 
 export interface AiQuota {
@@ -34,6 +36,11 @@ const MINUTE_MS = 60_000;
 
 export const AI_TIME_ZONE = 'America/Los_Angeles';
 const pacificDate = new Intl.DateTimeFormat('en-CA', { timeZone: AI_TIME_ZONE, dateStyle: 'short' });
+/** Such as "2026-12-26": the day that Google's quota counts. */
+export const quotaDay = (at: number): string => pacificDate.format(at);
+
+/** Commentary can wait, so it leaves the rest of each minute to chat and Ask. */
+const MINUTE_SHARE: Partial<Record<AiFeature, number>> = { commentary: 2 / 3 };
 
 export function createAiQuota(
   { rpm, tpm, rpd }: AiLimits,
@@ -41,7 +48,7 @@ export function createAiQuota(
   usedToday: Partial<Record<AiFeature, number>> = {},
   now: () => number = Date.now,
 ): AiQuota {
-  const dayNow = () => pacificDate.format(now());
+  const dayNow = () => quotaDay(now());
   let day = dayNow();
   let used = { ...usedToday };
   /** Requests of the last minute, oldest first. */
@@ -62,12 +69,19 @@ export function createAiQuota(
       if (usedByFeature >= Math.floor(rpd * DAILY_SHARE[feature])) return 'day_limit';
       recent = recent.filter(({ at }) => at > now() - MINUTE_MS);
       const tokens = recent.reduce((sum, each) => sum + each.tokens, 0);
-      if (recent.length >= rpm || tokens + estimatedTokens > tpm) return 'minute_limit';
+      const share = MINUTE_SHARE[feature] ?? 1;
+      if (recent.length >= Math.max(1, Math.floor(rpm * share)) || tokens + estimatedTokens > tpm * share) return 'minute_limit';
 
       const request = { at: now(), tokens: estimatedTokens };
       recent.push(request);
       used[feature] = usedByFeature + 1;
-      return { setTokens: (actual) => void (request.tokens = actual) };
+      return {
+        setTokens: (actual) => void (request.tokens = actual),
+        cancel() {
+          recent = recent.filter((each) => each !== request);
+          if (day === today) used[feature] = Math.max(0, (used[feature] ?? 0) - 1);
+        },
+      };
     },
     waitFor(ms) {
       waitUntil = Math.max(waitUntil, now() + ms);

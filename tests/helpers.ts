@@ -12,7 +12,7 @@ import type { Chat } from '../src/server/chat.js';
 import type { Predictions } from '../src/server/predictions.js';
 import type { MatchStore } from '../src/server/store.js';
 import { openOver } from '../src/shared/predictions.js';
-import type { Ball, BallsResponse, ChatEvent, ChatMessage, MatchesResponse, OverResult } from '../src/shared/types.js';
+import type { Ball, BallsResponse, ChatEvent, ChatMessage, CommentaryEvent, MatchesResponse, OverResult } from '../src/shared/types.js';
 
 try {
   process.loadEnvFile('.env');
@@ -41,7 +41,7 @@ export async function wipe(pool: pg.Pool): Promise<void> {
   if (!/(^|_)test($|_)/.test(rows[0].name)) throw new Error('Refusing to wipe a non-test database');
   await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
   await pool.query(
-    `DROP TABLE IF EXISTS ${SCHEMA}.chat_messages, ${SCHEMA}.predictions, ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
+    `DROP TABLE IF EXISTS ${SCHEMA}.ai_usage, ${SCHEMA}.chat_messages, ${SCHEMA}.predictions, ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
        ${SCHEMA}.schema_migrations, ${SCHEMA}.users`,
   );
 }
@@ -166,6 +166,8 @@ export class Viewer {
   /** Each over result, with the seq of the ball received just before it. */
   readonly overs: { result: OverResult; after: number }[] = [];
   readonly chats: ChatMessage[] = [];
+  /** Each line, with the seq of the ball received just before it. */
+  readonly lines: { event: CommentaryEvent; after: number }[] = [];
   closeCode: number | null = null;
   socket!: WebSocket;
 
@@ -192,6 +194,10 @@ export class Viewer {
       }
       if (text.startsWith('{"type":"chat"')) {
         this.chats.push((JSON.parse(text) as ChatEvent).message);
+        return;
+      }
+      if (text.startsWith('{"type":"commentary"')) {
+        this.lines.push({ event: JSON.parse(text) as CommentaryEvent, after: this.lastSeq });
         return;
       }
       this.frames.push(text);

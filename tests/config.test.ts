@@ -1,6 +1,6 @@
 import { rootCertificates } from 'node:tls';
 import { expect, it } from 'vitest';
-import { aiSettings, authSettings, ballInterval, databaseSettings, testDatabaseUrl } from '../src/server/config.js';
+import { aiSettings, authSettings, ballInterval, commentarySettings, databaseSettings, testDatabaseUrl } from '../src/server/config.js';
 
 const main = 'postgresql://user:hunter2@localhost:5432/krikbuzz_dev';
 const test = 'postgresql://user:hunter2@localhost:5432/krikbuzz_test';
@@ -90,6 +90,17 @@ it.each([
 });
 
 const ai = { GEMINI_API_KEY: 'hunter2', GEMINI_RPM: '15', GEMINI_TPM: '250000', GEMINI_RPD: '500' };
+
+it('reads the commentary settings, and needs a batch size only with a key', () => {
+  const defaults = { timeoutMs: 90_000, watchedGapMs: 30_000, idleGapMs: 1_200_000 };
+  expect(commentarySettings(true, { COMMENTARY_MAX_BATCH: '500' })).toEqual({ maxBatch: 500, ...defaults });
+  expect(commentarySettings(false, {})).toMatchObject(defaults);
+  expect(commentarySettings(true, { COMMENTARY_MAX_BATCH: '20', COMMENTARY_TIMEOUT_MS: '1', COMMENTARY_WATCHED_GAP_MS: '2', COMMENTARY_IDLE_GAP_MS: '3' }))
+    .toEqual({ maxBatch: 20, timeoutMs: 1, watchedGapMs: 2, idleGapMs: 3 });
+  for (const value of [undefined, '', '0', '1001', '-5', '5.5', 'many']) {
+    expect(() => commentarySettings(true, { COMMENTARY_MAX_BATCH: value })).toThrow('COMMENTARY_MAX_BATCH');
+  }
+});
 
 it('reads the Gemini settings, and needs none without a key', () => {
   expect(aiSettings({})).toBeNull();

@@ -84,8 +84,8 @@ These are open conflicts, not solved problems. The README will report them with 
 
 | Check | Where | Value |
 |---|---|---|
-| Gemini free requests per minute (`GEMINI_RPM`) and per day (`GEMINI_RPD`) | AI Studio, Rate limit page | ______ |
-| Gemini input tokens per minute (`GEMINI_TPM`) | Same page | ______ |
+| Gemini free requests per minute (`GEMINI_RPM`) and per day (`GEMINI_RPD`) | AI Studio, Rate limit page | 15 a minute and 500 a day (as set in `.env`, 26 Dec) |
+| Gemini input tokens per minute (`GEMINI_TPM`) | Same page | 250,000 (as set in `.env`, 26 Dec) |
 | Gemini eligibility: the project is on the free tier, a test request works, and the terms' user-location and age conditions have been checked against this demo | AI Studio, and Google's terms | ______ |
 | Other free services in your Render workspace | Render | 5 web services (checked 23 Dec); see O2 |
 | Render free hours used in December | Render, Billing page | ______ |
@@ -425,21 +425,23 @@ To fit a free quota, one worker sends **batches** of waiting balls. Someone is "
 
 | Situation | How often | Requests | Target delay (**not yet measured**) |
 |---|---|---|---|
-| Someone is watching | Every 15 s, waiting balls of the current match, usually 6 | 240 an hour | 95% within 25 s of the ball |
-| Nobody is watching | Every 30 minutes, all waiting balls, split into batches | 34,560 ÷ batch size, a day | Within about 40 minutes |
+| Someone is watching | Every 30 s, waiting balls of the current match, usually 12 | 120 an hour | 95% within 40 s of the ball |
+| Nobody is watching | Every 20 minutes, all waiting balls, usually 480 new ones plus any rejected. One scheduled request a run, newest match first | 72 a day | Within about 25 minutes |
 | A fan arrives when nobody was watching | At once, waiting balls of the current match | At most one join request a minute | About 30 s |
 
-**Join requests** happen only when the first watcher arrives and balls are waiting. Later joins and reconnects never trigger one; the 15 s schedule covers them. Join requests count as watched requests.
+**Left-over balls.** A run can have more balls than fit in one batch. What is left is sent straight afterwards from the retry reserve, or in the next run if the reserve is used up. With 5% of lines rejected, a test shows that the queue doesn't keep growing.
+
+**Join requests** happen only when the first watcher arrives and balls are waiting. Later joins and reconnects never trigger one; the 30 s schedule covers them. Join requests count as watched requests.
 
 The earlier target of 5 s needed roughly one request per ball, or 1,440 an hour, which a free quota can't be relied on to provide.
 
-**Batch size: UNTESTED.** It is set by `COMMENTARY_MAX_BATCH`, with no default until it has been measured. The 24 Dec trial tries 50, 100, 200, 500 and 1,000 balls, several times each, and records time, tokens and rejected lines. We use the largest size that:
+**Batch size: 500, confirmed on 26 Dec from a home computer.** It is set by `COMMENTARY_MAX_BATCH`. The trial (`npm run trial:commentary`, 26 Dec) tried 50, 100, 200, 500 and 1,000 balls, at least three times each. We use the largest size that:
 
 - finishes within half of `COMMENTARY_TIMEOUT_MS` every time;
 - has at least 95% of its lines accepted;
 - fits the tokens-per-minute limit and Gemini's 65,536-token output limit.
 
-The evidence test in section 8 then confirms it on 25 Dec. If a batch times out, its balls are retried in batches of half the size, so the same batch can't fail forever.
+1,000 met all three in its first three batches, but then took more than 45 s in 3 of 20 (slowest 48.6 s), so it fails the first. 500 then passed the evidence test in section 8: 20 in a row, the slowest 28.1 s, no line missing and 98.7% accepted. README has the full table. If a batch times out, its balls are retried in batches of half the size, so the same batch can't fail forever.
 
 **The queue is persistent, retryable and duplicate-safe.** It is not a separate system: it is every row in `balls` without an AI line and with fewer than 5 rejections.
 
@@ -453,11 +455,11 @@ The evidence test in section 8 then confirms it on 25 Dec. If a batch times out,
 
 A crash after Gemini replies but before the save can cause a second *request*, which uses some quota, but never a second *line*.
 
-**Missed lines.** A fan who was offline when a line arrived would still have that ball without it. After a reconnect, and for any line missing for 40 s, the app reloads those balls through `GET .../balls`.
+**Missed lines.** A fan who was offline when a line arrived would still have that ball without it. After a reconnect, and for any line missing for 55 s, the app reloads those balls through `GET .../balls`, at most once a minute. Its Commentary list shows the last 30 balls, or 75 s of play, because a line that needs a second request can arrive about 70 s after its ball [Y].
 
 Batches label each ball separately, and each line is checked against **its own ball**. It is rejected if it has a number or player that ball doesn't have, or names the wrong event, such as "six" for a four. A rejected line joins the next batch, so it doesn't cost a request of its own; if rejected again, the fallback shows while later attempts continue.
 
-**Fallback: a small bank of plain lines.** It is used only when the primary fails: a watched ball has no AI line after 30 s, or its line is rejected twice. Fallback lines are marked `"commentarySource": "fallback"`, shown with an "Automatic" label instead of "AI", and **not counted as meeting the requirement**. When Gemini recovers, the worker replaces them, newest match first.
+**Fallback: a small bank of plain lines.** It is used only when the primary fails: a watched ball has no AI line after 45 s, or its line is rejected twice. Fallback lines are marked `"commentarySource": "fallback"`, shown with an "Automatic" label instead of "AI", and **not counted as meeting the requirement**. When Gemini recovers, the worker replaces them, newest match first.
 
 **Sharing the free quota.** One Gemini project, using `gemini-3.5-flash-lite`. `GEMINI_RPD` is divided so that no feature can use up another's share:
 
@@ -472,21 +474,23 @@ Commentary's daily share, **C**, is then divided:
 | Part | Size | Used for |
 |---|---|---|
 | Retry reserve | 20% of C | Failed or timed-out requests, then catching up |
-| Scheduled | N = 34,560 ÷ batch size | Reaching every ball even if nobody watches |
-| Watched | What is left: 0.8C − N | The 15 s schedule and join requests |
+| Scheduled | N = 72, one every 20 minutes | Reaching every ball even if nobody watches |
+| Watched | What is left: 0.8C − N | The 30 s schedule and join requests |
 
-- **Watched hours a day = (0.8C − N) ÷ 240.** When these run out, the 30-minute schedule takes over. Balls then show a fallback first and get their AI line later.
+- **Watched hours a day = (0.8C − N) ÷ 120.** When these run out, the 20-minute schedule takes over. Balls then show a fallback first and get their AI line later.
+- Commentary requests are counted in `ai_usage` (section 4) in one atomic step before each is sent, so restarts and two servers can't pass a limit. A request that fails still counts.
 - When the retry reserve is used up, failed batches wait for the next scheduled run.
 - **If N is more than 0.8C, the free quota can't cover every ball.** The queue would grow, and it would be reported as an unmet requirement.
-- For illustration only, if the unverified estimate of 500 requests a day were right: C is 250, so batches need at least 173 balls just to cover every ball. Batches of 200 would leave about 7 minutes of watched commentary a day.
+- **With 500 requests a day, C is 250.** Batches need at least 173 balls to cover every ball. With batches of 500 and N = 72, 128 watched requests are left: about 64 minutes of watched commentary a day.
+- **Why 30 s and 20 minutes [Y], decided on 26 Dec.** Asking every 15 s would halve the watched time to about 32 minutes. 20 minutes bring 480 balls, which fit in one batch of 500; 30 minutes bring 720, which need two, so 96 requests a day.
 
-**Tracking.** Before each request, the server checks requests per minute, **tokens per minute** and requests per day across all three features. It estimates a request's tokens beforehand, then records the real count from Gemini's reply. When a minute is nearly full, chat moderation and Ask go first and commentary waits.
+**Tracking.** Before each request, the server checks requests per minute, **tokens per minute** and requests per day across all three features. It estimates a request's tokens beforehand, then records the real count from Gemini's reply. Commentary uses at most two thirds of each minute's requests and tokens, so a third is always free for chat moderation and Ask.
 
-**Catching up after a Gemini outage.** The backlog grows by 1,440 balls an hour. While nobody is watching, all requests beyond the scheduled ones can go towards it:
+**Catching up after a Gemini outage.** The backlog grows by 1,440 balls an hour. The scheduled runs are nearly full with new balls, so the retry reserve clears it, one batch after another:
 
-**Days to catch up ≈ backlog ÷ (batch size × (C − N))**
+**Days to catch up ≈ backlog ÷ (batch size × retry reserve)**
 
-With the same illustration, a 12-hour outage leaves 17,280 balls and takes about 1.1 days with batches of 200, or longer if fans are watching. If C is not above N, it never catches up. If our own server is down, no balls are bowled, so no backlog builds.
+With batches of 500 and a reserve of 50, that is up to 25,000 balls a day. A 12-hour outage leaves 17,280 balls, or about 35 requests, so it takes under a day, or until the next day if failed requests have already used the reserve. If our own server is down, no balls are bowled, so no backlog builds.
 
 **How we prove it:** a test script watches the live link and measures the share of balls with an AI line and the delay. The goal in normal running is an AI line for at least 99% of all balls within 24 hours. After an outage, the catch-up estimate above applies instead.
 
@@ -522,10 +526,10 @@ The app is designed for phones first, with Live, Replay, Scorecard, Predict, Cha
 | `GEMINI_API_KEY` | For AI | From a project with **no billing account**. Without it, every AI feature uses its marked fallback |
 | `GEMINI_MODEL` | No | Default `gemini-3.5-flash-lite` |
 | `GEMINI_RPM`, `GEMINI_TPM`, `GEMINI_RPD` | With the key | Your verified limits. There is no default, so an estimate can't slip in |
-| `COMMENTARY_MAX_BATCH` | With the key | Most balls in one request. Set from the 24 Dec trial |
+| `COMMENTARY_MAX_BATCH` | With the key | Most balls in one request: 500, from the trial in 3.11. There is no default |
 | `COMMENTARY_TIMEOUT_MS` | No | Default 90000 |
-| `COMMENTARY_WATCHED_GAP_MS` | No | Default 15000 |
-| `COMMENTARY_IDLE_GAP_MS` | No | Default 1800000 |
+| `COMMENTARY_WATCHED_GAP_MS` | No | Default 30000 |
+| `COMMENTARY_IDLE_GAP_MS` | No | Default 1200000 |
 | `BALL_INTERVAL_MS` | No | Default 2500; must not exceed 3000 for `demo` |
 
 `.env.example` lists all of these with empty secrets. Real values never enter the repo.
@@ -534,7 +538,7 @@ The app is designed for phones first, with Live, Replay, Scorecard, Predict, Cha
 
 ## 4. Database schema
 
-**Six tables.** No delivery exists before it is bowled, so there is no table of future deliveries.
+**Seven tables.** No delivery exists before it is bowled, so there is no table of future deliveries.
 
 ```mermaid
 erDiagram
@@ -624,6 +628,17 @@ erDiagram
 | moderated_by | text? | `ai` or `local` |
 | created_at | time | |
 
+**`ai_usage`** [E]: requests that can't be counted from another table
+
+| Column | Type | Rule |
+|---|---|---|
+| day | date | The day in Pacific time, when Google's quota starts again |
+| feature | text | `commentary` |
+| part | text | `retry`, `scheduled` or `watched` |
+| requests | integer | Sent that day |
+
+**Primary key:** (day, feature, part). Chat is still counted from `chat_messages`.
+
 **Extra indexes**
 
 | Index | Used for |
@@ -643,7 +658,7 @@ erDiagram
 | Restart | Current state rebuilt from at most about 250 balls |
 | `battingTeam`, `description`, `result` on the last ball | Worked out from stored fields, so not stored twice |
 
-**Estimated size by 31 Jan:** about 1.35 million balls. From the column types above, a row with a 100-character line takes about 235 bytes, so the table is about 320 MB and its main index about 40 MB. Commentary updates leave some dead space, so we plan for 360 to 475 MB. This is a calculation. A local measurement on 24 Dec gave 274 bytes a ball with commentary, about 371 MB in all, but 472 bytes straight after one bulk update of every line, so it must be measured again once commentary is built. Supabase's limit is 500 MB. **No stored ball is deleted.** Size is checked weekly, with a warning at 400 MB. What to do at that point would be a new decision, not an automatic clean-up.
+**Estimated size by 31 Jan:** about 1.35 million balls. From the column types above, a row with a 100-character line takes about 235 bytes, so the table is about 320 MB and its main index about 40 MB. Commentary updates leave some dead space, so we plan for 360 to 475 MB. This is a calculation. A local measurement on 24 Dec gave 274 bytes a ball with commentary, about 371 MB in all, but 472 bytes straight after one bulk update of every line, so it was measured again on 26 Dec with the built worker: 312 bytes a ball in unwatched batches, about 421 MB in all, and 246 bytes while watched. Supabase's limit is 500 MB. **No stored ball is deleted.** Size is checked weekly, with a warning at 400 MB. What to do at that point would be a new decision, not an automatic clean-up.
 
 ---
 
@@ -705,7 +720,7 @@ We don't rely on provider backups, so we make our own. Backups contain emails an
 **Routine:** one export a day, and one before every deployment. Exports count towards the database provider's 5 GB monthly bandwidth, so after a first full export, `balls` are exported **incrementally**:
 
 1. Each export starts right after the last ball in the **last successful** backup, however long ago that was. It starts earlier if older balls were still waiting for an AI line then, so late lines are included.
-2. The other five tables are small and are exported in full. Everything is read from one consistent snapshot.
+2. The other six tables are small and are exported in full. Everything is read from one consistent snapshot.
 3. The file counts as successful only when its row counts and checksum match and its balls join the previous file with no gap. Only then does the starting point move. A failed or missed day is covered by the next export.
 
 Restoring loads the files in order, with newer rows replacing older ones. A normal day adds about 8 MB. A full `pg_dump` is made only for the rehearsal. The fresh database at submission starts a new series.
@@ -803,7 +818,7 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 | Late commentary reaches clients after its block was compressed | Throwaway local prototype only | Lines are added to the first, a middle and the newest block, including during a download. The next full download contains each line on the right ball, with no ball missing or repeated. Connected clients get one `commentary` message per line, and a client that was offline gets the line after reconnecting | **Not run** |
 | Bandwidth stays under 5 GB a month | None | Usage is measured over at least an hour with no visitors and an hour with 10, from Render's usage page. The monthly projection, plus 20 full downloads, is under 5 GB. The same test includes traffic to and from Supabase | **Not run** |
 | Slow moderation can't let a sixth message through | Throwaway simulation of the rule only | Bursts of six, sent together and one after another, with moderation delays of 0, 1 and 1.9 s, a timeout and an AI error. Every response takes under 2.5 s. The sixth always gets 429 and reaches nobody, the first five are handled normally, and sending works again after `Retry-After`. Repeated on the live link | **Not run** |
-| Commentary batch size | None | 20 batches in a row of the chosen size finish within 90 s with every line present | **Not run** |
+| Commentary batch size | Trial on 26 Dec, from a home computer | 20 batches in a row of the chosen size finish within 90 s with every line present | **Passed** for 500 on 26 Dec: 20 of 20, slowest 28.1 s, no line missing. 1,000 failed: one batch of 20 got HTTP 503 twice, and three took over 45 s. Not yet repeated from Render |
 
 **When each is tested:** compression and bandwidth on 24 Dec; the chat limit, late commentary and batch size by 25 Dec, once commentary and moderation exist. A failure changes the design and this document before the item is called done.
 

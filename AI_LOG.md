@@ -565,3 +565,201 @@ There is no Gemini key yet, so `test:moderation` was skipped and nothing has bee
 Testing found three faults, now fixed: a default wait of 60 s hid a shorter one that Google asked for; "bench od" was blocked; and a reader who had scrolled up was pulled down by a new message. The ball's row lock was also changed to a weaker kind, so that saving a chat message and saving a ball never wait for each other.
 
 Stopped before deployment. M5 is "In progress".
+
+---
+
+## 26 Dec 2026, feature 7: commentary request, checker and trial
+
+**Prompt**
+
+````text
+Read SPEC.md sections 3.11 (commentary, "Sharing the free quota"), 3.13 and 8 ("Commentary batch size"), then src/server/ai.ts, ai-quota.ts and the simulator. SPEC.md is the source of truth.
+
+Do only this: build the request and the line checker for AI commentary, then measure which batch size works with the real Gemini. Don't build the worker, database changes or page yet.
+
+1. Request: many balls in one call, one English line of at most 100 characters each. Send only stored facts: a short label, over and ball, batters, bowler, runs, extras, wicket, free hit, score after the ball, target and result. Keep it compact to save tokens. Tell Gemini not to add anything else.
+2. ai.ts allows 512 output tokens. Let each caller set this, with chat unchanged.
+3. Checker, a pure function that tests each line against ITS OWN ball. Reject a line that:
+   - has a number, in digits or words, that isn't in the ball's facts
+   - names a player who isn't in that ball
+   - names the wrong event, such as "six" for a four, or "out" without a wicket
+   - claims history, such as "his third four", "again" or "partnership"
+   - invents a delivery type, shot, direction, field position, speed or crowd reaction
+   - is empty, too long, repeated for another ball, or not plain text
+   Handle ordinary uses such as "that one" and "no run". Give a reason for each rejection.
+4. npm run trial:commentary: use simulated balls, including every type of extra and wicket. Try batches of 50, 100, 200, 500 and 1,000, three times each, paced within my limits. Stop trying larger sizes once one fails. Print for each: time, input and output tokens, missing lines, share accepted and rejection reasons. Save sample accepted and rejected lines to a file that Git ignores.
+5. Choose the largest size that meets all three rules in SPEC 3.11, then run 20 batches in a row at that size, as SPEC section 8 requires. Before starting, tell me how many requests the whole trial can use and wait for my yes.
+
+TESTS (never call Google)
+- At least 60 checker examples, both good and bad, covering every rule above.
+- Missing, extra, repeated and swapped labels never put a line on the wrong ball.
+
+FINISH: stop and give me:
+- the trial table, the chosen size, and 10 accepted and 10 rejected lines
+- with my real GEMINI_RPD: requests a day for commentary, requests needed to reach every ball, and hours of watched commentary a day if we ask every 15, 30 or 60 s
+- whether the free quota can cover every ball at all
+Fill in the Gemini limits in SPEC section 1 and record the trial in README. Add this prompt and a short summary to AI_LOG.md. Don't commit or push.
+````
+
+**Response so far (summary)**
+
+Built the request, the line checker and `npm run trial:commentary`, with commentary's 50% share of the quota. A dry run of the script passed with a stand-in for Gemini. Nothing has been sent to the real Gemini yet.
+
+Trying to get past the checker with false lines found about 30 that it accepted, such as "Not four" for a four and "Teakwell has 87" for the team's score. They are now rejected, and are tests.
+
+Stopped to ask before the trial: 35 requests if all goes well, and never more than 60 in a day.
+
+---
+
+## 26 Dec 2026, feature 7: commentary trial with the real Gemini
+
+**Prompts**, in order
+
+````text
+Run the trial. Do not log to ai log
+````
+
+````text
+Since we don't have time till tomorrow to test, what should we do with the AI? Should we impose stricter bounds? Do not log to ai log
+````
+
+````text
+Run the 20 batch do not log to ai log
+````
+
+**Response (summary)**
+
+This entry was added later, when the user asked for it.
+
+The trial chose **500 balls in a request**: 20 batches in a row finished, the slowest in 28.1 s, with no line missing and 98.7% accepted. 1,000 passed its first three batches but took over 45 s in 3 of the next 20. In all, 68 real requests were used. The request needed three rounds of tuning, and the checker was corrected for rejecting true lines. No false line was found among those accepted. README has the full table.
+
+Advised against a stricter checker, because it would mostly reject true lines. Suggested fewer requests instead: every 30 s while someone is watching.
+
+---
+
+## 26 Dec 2026, feature 7: commentary settings
+
+**Prompt**
+
+````text
+change spec do not log to ai log
+````
+
+**Response (summary)**
+
+This entry was added later, when the user asked for it.
+
+SPEC now asks Gemini every 30 s while someone is watching and every 20 minutes otherwise, instead of 15 s and 30 minutes. The targets became 95% within 40 s, and about 25 minutes. The fallback moved from 30 s to 45 s, and the page's reload from 40 s to 55 s, to fit the slower schedule. Watched commentary rises from about 26 to about 64 minutes a day.
+
+---
+
+## 26 Dec 2026, feature 7: commentary worker
+
+**Prompt**
+
+````text
+Yes, build the commentary worker. The 7B prompt is below. Where it differs from these settings, these win:
+
+- Batch size: use the size chosen in the 7A trial. If that trial didn't meet all three rules in SPEC 3.11 and the 20-batch test, stop and tell me instead of building.
+- Someone is watching: every 30 s (COMMENTARY_WATCHED_GAP_MS 30000).
+- Nobody is watching: every 20 minutes (COMMENTARY_IDLE_GAP_MS 1200000).
+- Fallback line after 45 s, not 30 s.
+- The page reloads missing lines after 55 s, not 40 s, at most once a minute.
+- Targets: 95% of lines within 40 s while watched, about 25 minutes otherwise. Call them targets until measured live.
+
+Leftover balls: a 20-minute run has about 480 new balls plus any rejected ones, which can be more than one batch. Send at most one scheduled request per run, newest match first. Send what is left using the retry part of the quota, or in the next run if that is used up. Add a test showing the queue doesn't keep growing when 5% of lines are rejected.
+
+Before you start:
+- Make SPEC, .env.example and the code defaults agree on these numbers, including the older mentions in SPEC sections 3.5, 3.11, 3.13 and 8.
+- Add the missing AI_LOG.md entries for the 7A trial and for this settings change.
+
+Read SPEC.md sections 3.4, 3.5 ("commentary" message), 3.11, 3.13 and 4 (balls), then the existing code. SPEC.md is the source of truth.
+Batch size: [from 7A]. Watched gap: [15000 / 30000 / 60000] ms.
+
+Build only this: a ball is bowled → soon after, an AI line about that ball appears under it on every open page.
+
+WORKER
+1. One background worker, separate from the ball pipeline. The queue is the balls table, as in SPEC 3.11: every ball without an AI line and with fewer than 5 rejections. A slow or broken worker must never delay a ball.
+2. When it runs:
+   - someone is watching: every watched gap, waiting balls of the current match
+   - nobody is watching: every 30 minutes, all waiting balls, newest match first
+   - the first watcher arrives and balls are waiting: at once, at most once a minute. Later joins and reconnects never trigger one.
+3. Reserve balls with commentary_retry_at before calling Gemini, skipping reserved ones, so two servers never take the same balls. A stopped server's balls become available again.
+4. Save a line only if the ball has no AI line yet. A line missing from a good reply counts as rejected. After 5 rejections, keep the fallback and report the ball.
+5. If a batch times out, is cut short or is refused, retry it in halves. Growing delays for outages, up to 30 minutes.
+6. All database work uses the shared limit of 3 connections, never held while waiting for Gemini.
+
+QUOTA
+7. Commentary gets 50% of GEMINI_RPD, divided into retry, scheduled and watched parts as in SPEC 3.11. When the watched part runs out, use the 30-minute schedule. Leave a third of each minute's requests and tokens free for chat and Ask.
+8. The free server restarts often, and commentary requests can't be counted from the balls table. Add a small ai_usage table (Pacific day, feature, part, requests) with row level security. Count each commentary request in one atomic step before sending it, so restarts and two servers can't overspend. Leave chat's counting as it is. Add this table to SPEC section 4.
+
+FALLBACK
+9. A small bank of plain lines built only from the ball's facts. Use it when a watched ball has no AI line after 30 s, or its line is rejected twice. Save it as "fallback". An AI line replaces it later, never the other way round. With no key, fallbacks still work.
+
+LIVE
+10. After saving, send a "commentary" message (SPEC 3.5) to connected clients. It must not affect seq, catch-up or over results.
+11. The page updates that ball in place. After a reconnect, and for lines missing for 40 s, reload those balls through GET .../balls, at most once a minute per page.
+
+WEB APP
+12. Lines arrive after newer balls have been bowled, so add a "Commentary" list of the last 12 balls, newest first: over and ball, description, then the line with an "AI" or "Automatic" label. While waiting, show only the description. Don't announce every line to screen readers.
+
+CONFIG
+13. COMMENTARY_MAX_BATCH is required with a key. Defaults: COMMENTARY_TIMEOUT_MS 90000, COMMENTARY_WATCHED_GAP_MS [chosen gap], COMMENTARY_IDLE_GAP_MS 1800000.
+
+DO NOT BUILD
+Ask the match, innings summaries, other languages, voice, commentary for chat, or a settings screen. If something seems missing, tell me instead of adding it.
+
+TESTS (real Postgres and the fake Gemini server; never call Google)
+- Every ball ends with exactly one AI line, watched or not, including when the server stops before, during and after a call.
+- Two workers never save or send a line twice.
+- Ball timing is the same with Gemini fast, slow, failing and off.
+- Wrong lines are rejected; a ball rejected 5 times doesn't block others; fallbacks are marked and later replaced.
+- Many joins cause at most one join request a minute.
+- Each quota part stops at its limit, also after a restart and with two servers. Chat still works when commentary's share is used up.
+- A client that was offline gets the missed lines on the right balls.
+- All existing tests still pass, and existing scripts ignore "commentary" messages.
+
+SCRIPT
+npm run test:commentary -- <url> [minutes]: watch the live match. Report the share of balls with an AI line, a fallback and none, the delay for each (median, 95%, maximum), and any line the checker refuses. State the SPEC targets beside the results. Fail only on wrong or repeated lines, or a ball gap above 3 s; report missed targets clearly.
+
+FINISH
+- Run npm install, npm test, npm run build and npm start, then the script locally. Fix what fails.
+- Measure bytes per ball again after a realistic run, because each line updates its row, and compare it with Supabase's 500 MB.
+- Update .env.example, README and ARCHITECTURE. Mark M6 "In progress", because Ask isn't built. Never describe fallback lines as AI.
+- Add this prompt and a short summary to AI_LOG.md.
+- Don't commit or push. Stop so I can review it and deploy.
+- After I say it is live, run test:commentary for 15 minutes and the 50-client load test on the live link, and record the real results even if they miss the targets.
+- Tell me what you built, the actual test output, anything that doesn't work, and how to check it myself.
+````
+
+**Response so far (summary)**
+
+Built the worker, the `ai_usage` table, the fallback lines, the live `commentary` message, the page's Commentary list and `test:commentary`. All 904 tests pass against a real PostgreSQL and a stand-in for Gemini. The worker hasn't been run with the real Gemini or on the live link yet.
+
+Found while building: the two request loops could have accepted the same line for two balls, now fixed and tested; `test:predict` would have mistaken a commentary message for a ball, now fixed; and SPEC's catch-up estimate assumed more spare requests than the new rule allows, now corrected.
+
+Measured storage: 312 bytes a ball, or about 421 MB by 31 Jan, of Supabase's 500 MB.
+
+Open: the page's 12 balls cover 30 s, so lines that take longer, and nearly all fallbacks, arrive after their ball has left the list.
+
+Stopped before deployment. M6 is "In progress".
+
+---
+
+## 26 Dec 2026, feature 7: a longer Commentary list
+
+**Prompt**
+
+````text
+Show the last 30 balls in the Commentary list, not 12 or 24. Lines from a second 30 s round can arrive after about 70 s, and 30 balls cover 75 s. Keep the list in a scrollable area of fixed height that works at 360 px and by keyboard, and don't move the reader when new balls or lines arrive. Update the tests and docs that mention 12.
+
+Don't change the other settings. In README's known limitations, list the two tests that sometimes fail under load, and say that only the slow-client one was also seen on the old code.
+
+Run the full tests and the build again, then stop.
+````
+
+**Response (summary)**
+
+The list shows the last 30 balls in a scrolling area 360 px high. A reader who has scrolled down keeps their place; one at the very top sees each new ball. Checked in a browser at 360 px, with a stand-in for Gemini: over 20 updates, the ball being read did not move. Page Down and Home work, and the page doesn't scroll sideways.
+
+README lists the two tests that sometimes fail under load. All 904 tests pass and the build succeeds. No other setting changed.

@@ -136,4 +136,17 @@ CREATE INDEX chat_messages_history ON chat_messages (match_id, id);
 ALTER TABLE chat_messages ENABLE ROW LEVEL SECURITY;
 `;
 
-export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS, PREDICTIONS, CHAT];
+// Requests to Gemini that can't be counted from another table. "day" is the date in Pacific time,
+// when Google's daily quota starts again.
+const AI_USAGE = `
+CREATE TABLE ai_usage (
+  day      date    NOT NULL,
+  feature  text    NOT NULL CHECK (feature = 'commentary'),
+  part     text    NOT NULL CHECK (part IN ('retry', 'scheduled', 'watched')),
+  requests integer NOT NULL CHECK (requests > 0),
+  PRIMARY KEY (day, feature, part)
+);
+ALTER TABLE ai_usage ENABLE ROW LEVEL SECURITY;
+`;
+
+export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS, PREDICTIONS, CHAT, AI_USAGE];

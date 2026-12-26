@@ -163,6 +163,17 @@ export interface ChatEvent {
   message: ChatMessage;
 }
 
+/**
+ * Sent over the WebSocket when a ball that was already sent gets its line, or a better one. Its
+ * seq is that ball's, so it says nothing about which ball comes next.
+ */
+export interface CommentaryEvent {
+  type: 'commentary';
+  seq: number;
+  commentary: string;
+  commentarySource: 'ai' | 'fallback';
+}
+
 export interface ErrorResponse {
   error: { code: string; message: string };
 }

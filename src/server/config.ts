@@ -1,6 +1,7 @@
 import { X509Certificate } from 'node:crypto';
 import type { AiLimits } from './ai-quota.js';
 import type { GeminiSettings } from './ai.js';
+import type { CommentarySettings } from './commentary-worker.js';
 import { emailProblem, normalEmail, passwordProblem } from './validation.js';
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
@@ -126,6 +127,31 @@ export function aiSettings(env: NodeJS.ProcessEnv = process.env): (GeminiSetting
   const model = env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
   if (!/^[\w.-]+$/.test(model)) throw new ConfigError(`GEMINI_MODEL is not a model name, such as ${DEFAULT_MODEL}.`);
   return { apiKey, model, rpm, tpm, rpd };
+}
+
+const MAX_COMMENTARY_BATCH = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The batch has no default, because its size was measured (SPEC 3.11). Without a key nothing is
+ * sent, so it isn't needed.
+ */
+export function commentarySettings(hasKey: boolean, env: NodeJS.ProcessEnv = process.env): CommentarySettings {
+  const read = (variable: string, most: number, fallback?: number): number => {
+    const value = env[variable]?.trim();
+    if (!value && fallback !== undefined) return fallback;
+    if (!value) throw new ConfigError(`${variable} must be set with GEMINI_API_KEY. See "Setup" in README.md.`);
+    if (!/^[1-9]\d{0,8}$/.test(value) || Number(value) > most) {
+      throw new ConfigError(`${variable} must be a whole number from 1 to ${most}.`);
+    }
+    return Number(value);
+  };
+  return {
+    maxBatch: read('COMMENTARY_MAX_BATCH', MAX_COMMENTARY_BATCH, hasKey ? undefined : 1),
+    timeoutMs: read('COMMENTARY_TIMEOUT_MS', DAY_MS, 90_000),
+    watchedGapMs: read('COMMENTARY_WATCHED_GAP_MS', DAY_MS, 30_000),
+    idleGapMs: read('COMMENTARY_IDLE_GAP_MS', DAY_MS, 1_200_000),
+  };
 }
 
 /** Tests delete everything in this database, so it must be clearly marked and separate. */

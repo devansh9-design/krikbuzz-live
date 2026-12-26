@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { aiSettings, authSettings, ballInterval, databaseSettings } from './config.js';
+import { aiSettings, authSettings, ballInterval, commentarySettings, databaseSettings } from './config.js';
 import { createPool, openAll } from './db.js';
 import { startServer } from './server.js';
 import { reportStartupError } from './startup.js';
@@ -12,6 +12,7 @@ try {
   const intervalMs = ballInterval();
   const auth = authSettings();
   const gemini = aiSettings();
+  const commentary = commentarySettings(gemini !== null);
   const { url, ssl } = databaseSettings();
   const pool = createPool(url, { ssl });
   await openAll(pool);
@@ -22,6 +23,7 @@ try {
     pool,
     auth,
     gemini,
+    commentary,
     onRender,
     host,
     port: Number(process.env.PORT ?? 3000),
@@ -30,7 +32,9 @@ try {
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
   console.log(`Krikbuzz Live is running at http://${host}:${server.port}`);
-  console.log(gemini ? `Chat is checked by ${gemini.model}.` : 'No GEMINI_API_KEY: chat is checked by the local rules only.');
+  console.log(gemini
+    ? `Chat is checked and commentary is written by ${gemini.model}, up to ${commentary.maxBatch} balls in a request.`
+    : 'No GEMINI_API_KEY: chat is checked by the local rules only, and commentary has only automatic lines.');
 
   let stopping = false;
   const stop = async () => {

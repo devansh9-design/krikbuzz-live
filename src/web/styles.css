@@ -328,6 +328,45 @@ tbody th {
   font-weight: 700;
 }
 
+/* Each ball keeps room for its line, so that a line arriving late rarely moves the others. */
+.commentary {
+  height: 360px;
+  margin-top: 8px;
+  padding: 0 8px;
+  overflow-y: auto;
+  /* Commentary.tsx keeps the reader's place, in every browser. */
+  overflow-anchor: none;
+  border: 1px solid #c5cec8;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.commentary ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.commentary li {
+  min-height: 72px;
+  padding: 8px 0;
+  border-bottom: 1px solid #c5cec8;
+  overflow-wrap: anywhere;
+}
+
+.commentary strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.commentary .source {
+  padding: 1px 6px;
+  border: 1px solid #6b776f;
+  border-radius: 4px;
+  color: #4a574f;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 .messages {
   max-height: 320px;
   margin: 8px 0;

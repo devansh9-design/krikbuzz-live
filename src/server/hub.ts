@@ -3,7 +3,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Ball, ChatEvent, ChatMessage, MatchId, OverResult } from '../shared/types.js';
+import type { Ball, ChatEvent, ChatMessage, CommentaryEvent, MatchId, OverResult } from '../shared/types.js';
 import { isMatchId, wholeNumber } from './app.js';
 import { createLimit, type Limit } from './limit.js';
 import type { MatchStores } from './store.js';
@@ -19,6 +19,10 @@ const MAX_CLIENT_MESSAGE_BYTES = 1024;
 const MAX_UNSENT = 100;
 /** Beyond this, chat waiting for a client that hardly reads would only use up memory. */
 const MAX_UNSENT_BYTES = 4 * 1024 * 1024;
+/** Lines sent to everyone before a ball that is due gets its turn. */
+const LINES_AT_ONCE = 20;
+/** A client that takes this long to catch up gets the rest of its lines by loading the balls again. */
+const MAX_LATE_LINES = 5000;
 const PING_MS = 25_000;
 const CLOSE_WAIT_MS = 2_000;
 
@@ -35,6 +39,8 @@ interface Client {
   /** False while history is being sent. Live balls then go into the queue. */
   live: boolean;
   queue: QueuedBall[];
+  /** Commentary that arrived while history was being sent. It follows the balls it belongs to. */
+  lateLines: string[];
   /** The database may hold balls after `sent` that aren't in the queue. */
   needsHistory: boolean;
   /** The first ball published since this client joined. */
@@ -60,6 +66,8 @@ export interface Hub {
   publishOver(matchId: MatchId, result: OverResult, lastSeq: number): void;
   /** Sends a saved message to every open client of its match centre, live or still catching up. */
   publishChat(message: ChatMessage): void;
+  /** Sends saved lines to every open client of that match centre. */
+  publishCommentary(matchId: MatchId, lines: readonly CommentaryEvent[]): Promise<void>;
   /** Closes every client with 1001. */
   close(): Promise<void>;
 }
@@ -69,17 +77,31 @@ export interface HubOptions {
   onError(error: unknown, message: string): void;
   /** Shared with everything else that isn't a ball. */
   limit?: Limit;
+  /** Called with the number of open connections to a match centre each time it changes. */
+  onWatching?(matchId: MatchId, connections: number): void;
   pingMs?: number;
 }
 
 export function createHub({
-  stores, onError, limit: readHistory = createLimit(), pingMs = PING_MS,
+  stores, onError, limit: readHistory = createLimit(), onWatching, pingMs = PING_MS,
 }: HubOptions): Hub {
   const server = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES });
   const clients = new Set<Client>();
   let closing = false;
 
   const isOpen = ({ socket }: Client) => socket.readyState === socket.OPEN;
+
+  function countWatching(matchId: MatchId): void {
+    onWatching?.(matchId, [...clients].filter((client) => client.matchId === matchId).length);
+  }
+
+  /** For messages that aren't balls. They must not count as unsent, which would hold up catching up. */
+  function sendAside({ socket }: Client, text: string): void {
+    if (socket.readyState !== socket.OPEN) return;
+    // The page then reconnects and loads what it has missed.
+    if (socket.bufferedAmount > MAX_UNSENT_BYTES) socket.terminate();
+    else socket.send(text, () => undefined);
+  }
 
   function send(client: Client, { seq, text }: QueuedBall, onTaken?: () => void): void {
     client.sent = seq;
@@ -115,6 +137,7 @@ export function createHub({
       sent: since,
       live: since === null,
       queue: [],
+      lateLines: [],
       needsHistory: since !== null,
       firstPublished: null,
       unsent: 0,
@@ -125,10 +148,13 @@ export function createHub({
     socket.on('close', () => {
       clients.delete(client);
       client.queue = [];
+      client.lateLines = [];
+      countWatching(matchId);
       client.onDrain?.();
     });
     // From here on, every published ball reaches this client's queue. Only then is history read.
     clients.add(client);
+    countWatching(matchId);
     if (since !== null) void catchUp(client, true);
   }
 
@@ -224,6 +250,8 @@ export function createHub({
     }
     client.queue = [];
     client.live = true;
+    for (const text of client.lateLines) sendAside(client, text);
+    client.lateLines = [];
     return true;
   }
 
@@ -251,12 +279,18 @@ export function createHub({
 
     publishChat(message) {
       const text = JSON.stringify({ type: 'chat', message } satisfies ChatEvent);
-      for (const { matchId, socket } of clients) {
-        if (matchId !== message.matchId || socket.readyState !== socket.OPEN) continue;
-        // The page then reconnects and loads the chat again, so it misses nothing.
-        if (socket.bufferedAmount > MAX_UNSENT_BYTES) socket.terminate();
-        // Not transmit(): chat must not count as unsent balls, which would hold up catching up.
-        else socket.send(text, () => undefined);
+      for (const client of clients) if (client.matchId === message.matchId) sendAside(client, text);
+    },
+
+    async publishCommentary(matchId, lines) {
+      for (let from = 0; from < lines.length; from += LINES_AT_ONCE) {
+        if (from > 0) await new Promise((resolve) => setImmediate(resolve));
+        const texts = lines.slice(from, from + LINES_AT_ONCE).map((line) => JSON.stringify(line));
+        for (const client of clients) {
+          if (client.matchId !== matchId) continue;
+          if (client.live) for (const text of texts) sendAside(client, text);
+          else if (client.lateLines.length < MAX_LATE_LINES) client.lateLines.push(...texts);
+        }
       }
     },
 

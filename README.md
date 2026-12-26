@@ -25,7 +25,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | **Done.** `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026, and its clean messages were stored as checked by AI |
-| M6 AI commentary and Ask the match | Not started |
+| M6 AI commentary and Ask the match | In progress. Commentary is built and tested locally with a stand-in for Gemini, and its batch size was tried with the real one ([below](#commentary-batch-size-trial)). Not yet measured on the live link. Ask the match isn't built |
 | M7 Mobile interface and accessibility | Not started |
 | Bonus: offline scorecard | Not started |
 | G1 Redis scaling, G2 innings summary | Not planned |
@@ -88,6 +88,18 @@ To check the real Gemini, after `npm run build`. It sends 20 sample messages in 
 npm run test:moderation
 ```
 
+To measure how many balls Gemini can write commentary for in one request, after `npm run build`. It uses simulated balls, sends up to 15 requests, and never more than 60 in a day. `-- --confirm 500` sends 20 batches in a row of one size, `-- --sizes 200,500` tries only those sizes, and `-- --recheck` checks the saved replies again without Gemini. Replies and sample lines go to `trial-output/`, which Git ignores:
+
+```powershell
+npm run trial:commentary
+```
+
+To check commentary, after `npm run build`. It watches the live match, by default for 5 minutes, and reports how many balls got an AI line, a fallback or nothing, how long after the ball, and any line that the checker refuses. It fails on a wrong or repeated line, or more than 3 s between balls. A missed target is reported but isn't a failure:
+
+```powershell
+npm run test:commentary -- http://localhost:3000 5
+```
+
 These scripts leave their accounts in the database, with addresses such as `check-…@example.com`, `load-…@example.com`, `predict-…@example.com` and `chat-…@example.com`. Accounts that predicted stay on the leaderboard, as `Load 1` or `Predict check`.
 
 ### Environment variables
@@ -102,9 +114,13 @@ These scripts leave their accounts in the database, with addresses such as `chec
 | `LOG_BALL_TIMING` | Optional | `1` logs one line for each ball with the milliseconds spent on each step: starting `late`, getting a connection (`connect`), `begin`, `lock`, `write`, `commit`, `broadcast`, and `flush` (until the network has taken it for every client) |
 | `JWT_SECRET` | Required | Signs login tokens. At least 32 characters. Changing it logs everyone out |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Required | The admin account, created at startup. A changed password replaces the old one at the next start. If a fan already has that email, nothing changes and an error is logged |
-| `GEMINI_API_KEY` | For AI | From a Google project with **no billing account**. Without it, chat is checked by the local rules alone |
+| `GEMINI_API_KEY` | For AI | From a Google project with **no billing account**. Without it, chat is checked by the local rules alone, and commentary has only automatic lines |
 | `GEMINI_RPM`, `GEMINI_TPM`, `GEMINI_RPD` | With the key | Your limits for requests a minute, input tokens a minute and requests a day, from the Rate limit page in Google AI Studio. With a key, the server refuses to start without them |
 | `GEMINI_MODEL` | Optional | Default `gemini-3.5-flash-lite` |
+| `COMMENTARY_MAX_BATCH` | With the key | Most balls in one commentary request. Use 500, from the [trial](#commentary-batch-size-trial). With a key, the server refuses to start without it |
+| `COMMENTARY_TIMEOUT_MS` | Optional | How long one commentary request may take. Default 90000 |
+| `COMMENTARY_WATCHED_GAP_MS` | Optional | Between commentary requests while someone is watching. Default 30000 |
+| `COMMENTARY_IDLE_GAP_MS` | Optional | Between commentary requests for all waiting balls. Default 1200000 |
 
 ### API so far
 
@@ -123,7 +139,7 @@ These scripts leave their accounts in the database, with addresses such as `chec
 | `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
 | `/ws?matchId=:id&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
 
-The WebSocket sends `ball` messages, and an `over_result` right after each over's last ball. An `over_result` has no `seq`, and goes only to clients that are already live. A `chat` message has no `seq` either, and goes to every open client. The server ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
+The WebSocket sends `ball` messages, and an `over_result` right after each over's last ball. An `over_result` has no `seq`, and goes only to clients that are already live. A `chat` message has no `seq` either, and goes to every open client. A `commentary` message has `seq`, `commentary` and `commentarySource`: it gives a line to that earlier ball, and says nothing about which ball comes next. The server ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
 
 ## How chat is checked
 
@@ -138,6 +154,43 @@ SELECT status, moderated_by, count(*) FROM chat_messages GROUP BY 1, 2;
 ```
 
 Google's request format was taken from its [documentation](https://ai.google.dev/api/generate-content) on 26 Dec 2026. With the real `gemini-3.5-flash-lite`, `test:moderation` passed the same day from a home computer: 20 of 20 verdicts as expected, all within 2 s (median 943 ms, slowest 1416 ms), about 295 tokens each. In an earlier run of 7 messages, one took 1935 ms, so some may miss the 2 s limit.
+
+## How commentary is written
+
+1. A ball is saved and sent without a line. It never waits for one.
+2. A background worker sends waiting balls to Gemini, up to 500 in one request: every 30 s for the current match while someone is watching, and every 20 minutes for everything.
+3. Each line is checked against its own ball. A wrong or missing one is asked for again, up to 5 times.
+4. A watched ball without a line after 45 s, or with two rejected ones, gets a plain line built from its facts. It is stored as `fallback` and shown as "Automatic", never as AI. An AI line replaces it later.
+
+The targets are an AI line within 40 s for 95% of balls while watched, and within about 25 minutes otherwise. **They haven't been measured on the live link yet.**
+
+Commentary may use 50% of `GEMINI_RPD`. With 500 a day, that is 72 scheduled requests, 128 while someone watches (about 64 minutes a day) and 50 for retries. To see where lines came from, and today's requests:
+
+```sql
+SELECT commentary_source, count(*) FROM balls GROUP BY 1;
+SELECT * FROM ai_usage ORDER BY day DESC, part;
+```
+
+A server on your computer with the same key uses the same Google quota as the live one, but each counts only its own requests. Leave `GEMINI_API_KEY` empty locally unless you need it.
+
+## Commentary batch size trial
+
+**Result: 500 balls in a request.** Measured on 26 Dec 2026 with the real `gemini-3.5-flash-lite` and simulated balls, from a home computer. A size must finish within 45 s every time, have at least 95% of its lines accepted, and fit the token limits.
+
+| Balls in a request | Batches | Slowest | Input tokens | Output tokens | Missing lines | Accepted (worst batch) | Meets the rules |
+|---|---|---|---|---|---|---|---|
+| 50 | 3 | 3.4 s | 1,900 | 1,400 | 0 | 100% (100%) | Yes |
+| 100 | 3 | 6.0 s | 3,400 | 2,800 | 0 | 99.7% (99.0%) | Yes |
+| 200 | 6 | 9.4 s | 6,500 | 5,500 | 0 | 99.2% (98.0%) | Yes |
+| 500, first three | 3 | 24.1 s | 15,700 | 14,500 | 0 | 96.6% (94.0%) | Yes |
+| **500, then 20 in a row** | 20 | 28.1 s | 15,900 | 14,500 | 0 | 98.7% (95.0%) | **Yes: chosen** |
+| 1,000, first three | 3 | 43.6 s | 30,900 | 28,400 | 0 | 98.9% (97.6%) | Yes |
+| 1,000, then 20 in a row | 19 | **48.6 s** | 31,000 | 28,900 | 0 | 99.2% (96.9%) | **No: 3 took over 45 s** |
+
+- The twentieth batch of 1,000 got HTTP 503 from Google twice, a minute apart, so it has no lines.
+- **These figures come after tuning.** The first three versions of the request had only 69%, 89% and 87% accepted at 50 balls, because Gemini repeated lines and named the wrong batter. The shares above were worked out again with the final checker, which was corrected during the trial for rejecting true lines. Those mistakes had made the first live run at 200 fail, and in the 20 batches of 500 they had held the share at 96.4%, with one batch at 52%.
+- Most lines still rejected name the wrong batter. That is Gemini's mistake, and it comes in runs of neighbouring balls.
+- About 34,800 accepted lines were reduced to about 750 sentence patterns by a separate script, and read. None was false. The lines are plain and alike, because the checker allows only words known to be safe.
 
 ## Load test (live link)
 
@@ -249,7 +302,16 @@ Measured locally on 24 Dec 2026 with PostgreSQL 17.12 and `pg_total_relation_siz
 | With a 100-character line on every ball, compacted | 9.5 MB | 274 bytes | about 371 MB |
 | The same, straight after adding every line in one update | 16.3 MB | 472 bytes | about 637 MB |
 
-The commentary lines were filler text. The third row is a worst case, because one update rewrote every row at once; the real figure depends on how commentary is saved and must be measured again then. `match_cycles` and `matches` took 0.16 MB together.
+The commentary lines were filler text. The third row is a worst case, because one update rewrote every row at once. `match_cycles` and `matches` took 0.16 MB together.
+
+**Measured again on 26 Dec 2026 with the real worker's queries:** 34,560 balls, lines of 55 characters (the average in the trial), 5% of them rejected, and `VACUUM` run whenever PostgreSQL's autovacuum would by default.
+
+| How the lines were saved | Per ball | By 31 Jan |
+|---|---|---|
+| In batches of 480, nobody watching | 312 bytes | about 421 MB |
+| In batches of 12, always watched | 246 bytes | about 332 MB |
+
+Each ball's row is written again when it is reserved and when its line is saved, which leaves dead space. Most time will be unwatched, so expect close to 421 MB of Supabase's 500 MB for `balls` alone. That is above the 400 MB at which SPEC asks for a decision. The live figure must be checked as it grows.
 
 ## Test logins
 
@@ -270,8 +332,12 @@ In this build:
 - Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.
 - The word list can't know every insult or spelling. Words that also have an ordinary meaning, such as "kutta" (a dog), are left to Gemini, so they pass when it can't answer. All swear words on the list are blocked, even in friendly use.
 - Emails and phone numbers are replaced before text goes to Gemini, but unusual ways of writing them can be missed. The page asks fans not to share any.
-- After a restart, today's Gemini requests are counted from messages stored as `ai`. Requests that failed or timed out aren't in that count.
+- After a restart, today's Gemini requests for chat are counted from messages stored as `ai`. Requests that failed or timed out aren't in that count. Commentary requests are all counted, in `ai_usage`.
 - While a deployment runs two servers, a chat message reaches live only the clients of the server that took it. The others get it when their page next loads the chat.
+- In the same way, a commentary line reaches live only the clients of the server that saved it. A page gets it when it next reloads those balls.
+- The Commentary list has the last 30 balls, which is 75 s of play. A line that takes longer, such as one rejected twice, arrives after its ball has left the list. It is still stored.
+- Two tests sometimes fail when the whole suite loads the computer: "does not let a slow client with over 1,000 queued balls delay the others" and "after downtime bowls one ball at once, then waits as usual". On 26 Dec, each failed in 1 of 5 repeated runs of the main tests. Only the slow-client one was also seen to fail on the code from before commentary.
+- While a deployment runs two servers, both could give two balls of one match the same wording.
 - The chat limit is kept in memory, so a restart clears it. The page shows only the last 50 messages after a reconnect that missed more.
 - The leaderboard lists every fan with a scored prediction, with no limit or pages.
 - The `sandbox` match can be followed only through the API and WebSocket. It has no page, and starting it has no button.
@@ -290,7 +356,7 @@ The project uses only free services, so some requirements can't be guaranteed. S
 ## AI usage
 
 - **While building:** Claude Code (Claude Opus 5.6) helped write the specification and these documents. [AI_LOG.md](AI_LOG.md) records prompts and responses from 23 Dec 2026.
-- **In the product:** Gemini Flash-Lite checks chat messages. **Planned:** commentary and understanding questions. It never supplies the numbers in "Ask the match" answers.
+- **In the product:** Gemini Flash-Lite checks chat messages. It also writes a line of commentary for each ball, tried with the real Gemini so far only in the batch size trial. **Planned:** understanding questions. It never supplies the numbers in "Ask the match" answers.
 
 ## Credits
 

@@ -9,7 +9,7 @@ export interface GeminiRequest {
   headers: http.IncomingHttpHeaders;
   /** Exactly as received. */
   raw: string;
-  /** The chat message inside it. */
+  /** The chat message inside it, or else the whole input. */
   message: string;
 }
 
@@ -32,6 +32,19 @@ export const verdictFor = (message: string): FakeReply => ({
   body: answer({ decision: message.includes('vile') ? 'block' : 'allow' }),
 });
 
+/** One true line for each row of a commentary request, with its label. */
+export const linesFor = (table: string): string[] =>
+  table.split('\n').map((row) => {
+    const [label, over, ball, names, what, score] = row.split('|');
+    const event = what!.replace(/OUT (\S+), /, '$1 is out, ');
+    return `${label}|Over ${over}, ball ${ball}: ${names}, ${event}, ${score}`;
+  });
+
+/** Answers chat as usual, and commentary with `change(lines)`. */
+export const commentator = (change: (lines: string[], table: string) => unknown = (lines) => lines, more: FakeReply = {}) =>
+  (message: string): FakeReply =>
+    message.includes('|') ? { body: answer(change(linesFor(message), message)), ...more } : verdictFor(message);
+
 export async function startFakeGemini() {
   const requests: GeminiRequest[] = [];
   const fake = {
@@ -49,7 +62,8 @@ export async function startFakeGemini() {
   };
   const server = http.createServer(async (request, response) => {
     const raw = await text(request);
-    const { message } = JSON.parse(JSON.parse(raw).contents[0].parts[0].text);
+    const input: string = JSON.parse(raw).contents[0].parts[0].text;
+    const message: string = input.startsWith('{') ? JSON.parse(input).message : input;
     requests.push({ url: request.url!, headers: request.headers, raw, message });
     const { status = 200, headers = {}, body = {}, delayMs = 0 } = fake.respond(message);
     setTimeout(() => {

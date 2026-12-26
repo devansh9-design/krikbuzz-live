@@ -71,10 +71,26 @@ The row lock means two servers can't both write the same ball. Saving a predicti
 3. The message is saved once, with the decision. Only then does it take a database connection, so waiting for Gemini never holds one.
 4. If it is visible, the hub sends it to every open client. It has no `seq`, and isn't counted among a client's unsent balls.
 
-- **The AI module** (`src/server/ai.ts`) is the only code that calls Gemini. It takes instructions, untrusted input and an answer format, and never throws. `src/server/ai-quota.ts` holds the shared limits a minute and each feature's daily share. Commentary and Ask will use both.
+- **The AI module** (`src/server/ai.ts`) is the only code that calls Gemini. It takes instructions, untrusted input and an answer format, and never throws. `src/server/ai-quota.ts` holds the shared limits a minute and each feature's daily share. Commentary uses both, and Ask will.
+- **Commentary lines** are asked for in `src/server/commentary.ts`, many balls at a time, and matched to balls by label only. `src/server/commentary-check.ts` checks each against its own ball. The worker is described below.
 - **The message is data.** It is sent as a JSON field in the user turn, apart from the instructions, and only the answer's `decision` field counts.
 - **The page** loads the last 50 messages each time its connection opens, never before, so nothing can fall between the two. It merges them with live ones by `id`.
 - **Balls don't wait for chat.** Saving a message makes PostgreSQL lock the match row's key. The ball takes `FOR NO KEY UPDATE`, which doesn't conflict with that.
+
+## How a ball gets its commentary
+
+`src/server/commentary-worker.ts` runs beside the match and shares only the database with it. The queue is the `balls` table itself: every ball without an AI line and with fewer than 5 rejections. So a restart loses nothing.
+
+1. **Reserve.** It sets `commentary_retry_at` on up to 500 waiting balls, newest first, skipping any that another server has reserved. If a server dies, the reservation ends by itself after 2 minutes.
+2. **Count.** One statement adds the request to `ai_usage`, unless that part of the day's quota is used up. This happens before sending, so restarts and two servers can't overspend.
+3. **Ask.** No database connection is held while waiting for Gemini.
+4. **Save.** Accepted lines are saved only where the ball has no AI line yet. Rejected and missing ones count against the ball.
+5. **Tell.** The hub sends the saved lines as `commentary` messages. A client that is still catching up gets them after its balls.
+
+- **Two loops:** one asks every 30 s for matches that are being watched, the other every 20 minutes for everything. What doesn't fit in one scheduled batch uses the retry part of the quota.
+- **Failures:** after a timeout or an unusable answer, the next batch has half as many balls. The pause between tries doubles, from 15 s up to 30 minutes, for both loops together.
+- **Fallbacks** come from a third loop, which works without a key (`src/server/commentary-fallback.ts`).
+- **The page** (`src/web/commentary-feed.ts`) puts each line on the ball with that `seq`. After a reconnect, and for lines missing for 55 s, it reads the last 30 balls again, at most once a minute. `src/web/Commentary.tsx` shows them in a scrolling list, and keeps the ball being read in place when balls or lines are added.
 
 ## How the ball gets its database connection
 
@@ -126,6 +142,7 @@ erDiagram
 | `balls` | Every delivery, and its commentary | Primary key is match and `seq` |
 | `predictions` | Each fan's picks and points | One per fan, match cycle, innings and over |
 | `chat_messages` | Messages and how each was moderated | Only `visible` ones are sent |
+| `ai_usage` | Commentary requests sent each Pacific day | One row per day, feature and part of the quota |
 
 A **match cycle** is one complete T20 match inside the permanent `demo` match centre. It is internal and never appears in the API. All columns, constraints and indexes are in SPEC section 4.
 
@@ -138,7 +155,7 @@ A **match cycle** is one complete T20 match inside the permanent `demo` match ce
 | Scoring inside the ball transaction | Each over is scored exactly once | A very large number of predictions would delay the ball |
 | Balls created one at a time from a secret seed | Nobody can look up future overs | A match can't be prepared or cached in advance |
 | `since=0` returns the full history | Follows the brief exactly | Large downloads that could use up Render's 5 GB monthly bandwidth |
-| Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target is 95% within 25 s, **not yet measured** |
+| Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target is 95% within 40 s, **not yet measured live** |
 | Replay runs only in the browser | One fan's replay can't affect another | The browser must load the older balls |
 | Everything free | No cost | The server can sleep or restart, and AI coverage of every ball isn't guaranteed |
 
