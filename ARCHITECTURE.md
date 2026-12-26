@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form and Replay view, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -119,6 +119,17 @@ The client connects with the last `seq` it received. The server then:
 Every ball is saved before it is broadcast, so it is in the history, the queue, or both. If it is in both, it is sent once. `since=0` works the same way, starting from the very first stored ball.
 
 Balls carry no score, so the page works it out from the current match's balls. The function it uses, in `src/shared/scoreboard.ts`, is also the one the server uses for the stored score, so there is one set of scoring rules.
+
+## How Replay works
+
+Replay is only a second view in the browser (`src/web/replay.ts` and `src/web/ReplayView.tsx`). The server doesn't know about it.
+
+1. It loads the match from its first ball with `GET .../balls`, at most 300 at a time, and stops at the ball with a `result`.
+2. The live feed (`src/web/feed.ts`) runs on unchanged in both views. It passes each live ball and commentary line to the replay, which can't affect the feed. Balls that arrive during a load wait until it has finished, then join if they come next.
+3. The score at any position is worked out by `src/shared/scoreboard.ts` from the first ball up to that one, so jumping to an over needs no request.
+4. An earlier match ends just before the replayed one starts. The replay reads backwards from there until it finds the `result` before that match.
+
+After a reconnect, the feed recovers from its own last `seq`, and the replay rereads only its lines that are missing. If the database was restored, the page returns to Live, because the replayed balls may be gone.
 
 ## Accounts and roles
 

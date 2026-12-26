@@ -940,3 +940,42 @@ Yes, coverage is confirmed: 18,395 of 18,397 live balls over an hour old have an
 M6 is marked **Done** in README, with your figure: 18,395 of 18,397 balls (99.99%), and 2 that kept a fallback after 5 rejections. The 85 s Render restart is still mentioned there, along with the `test:commentary` failure it caused. I recorded the coverage figure as you gave it and didn't measure it again.
 
 Only README and AI_LOG changed, and both are committed and pushed.
+
+## 26 Dec 2026, feature 9: Replay
+
+**Prompt**
+
+````text
+Read SPEC.md 3.6, then src/web (App, feed, Commentary) and src/shared/scoreboard.ts. SPEC.md is the source of truth.
+
+Build only this: I choose Replay → the current match plays again from its first ball while the live score stays pinned at the top and keeps updating.
+
+1. Browser only, using GET .../balls. No server changes and no new endpoint.
+2. Live / Replay switch. The WebSocket stays open in both. Replay never changes the live feed, its last seq, reconnecting, predictions, chat or Ask.
+3. Controls: play, pause, speed (1x, 2x, 5x, 10x), jump to an over in either innings, and "Back to Live", which shows the latest ball at once.
+4. The replay scoreboard uses the shared scoring function. Show each ball's description and stored commentary with its AI or Automatic label. Mark the view clearly as "Replay".
+5. New live balls join the end of the current match's replay. At the end, stop and say so.
+6. "Earlier match" loads one match further back each time, with since and limit, at most 300 balls a request, using result to find where matches end. Never download the full history.
+7. Loading, empty and error states with retry. Keyboard, labels, 360 px, and no announcement of every ball to screen readers.
+
+DO NOT BUILD: sharing links, saved positions, highlights, video-style animation or server replay state. If something seems missing, tell me.
+
+TESTS: replay paused, sped up and moved while live balls continue; a dropped connection during replay recovers the live feed; Back to Live shows the latest ball; replayed score equals the stored result for several matches; earlier matches back to seq 1; each innings' last over.
+
+FINISH: all tests and the build. Check it in the browser at 360 px. Update README, ARCHITECTURE and AI_LOG. Don't commit or push. Short summary only.
+````
+
+**Response**
+
+Replay works as you described, in the browser only, with no server changes. All 940 tests (14 of them new) and the build pass. Nothing is committed, and it hasn't been tried on the live link.
+
+I checked it in the browser at 360 px: all the controls, earlier matches, retry after an error, keyboard use, and stopping the server mid-replay. The replay kept playing, and the live score caught up once the server was back. My local database has no AI lines, so I only saw the "Automatic" label there; the tests cover both. After that check I changed what the pinned bar says between matches, and I haven't seen the new wording on screen.
+
+**How it behaves**
+- At the latest live ball, the replay stops and stays stopped when new balls join. Press Play to go on.
+- Jumping to an over shows its first ball.
+- If the database is ever restored during a replay, the page returns to Live.
+
+**Missing, for you to decide**
+- There is no button for a later match. To get back to the current one, choose Back to Live, then Replay.
+- Earlier matches show no venue, because stored balls don't include it. Showing it would need a server change.

@@ -428,6 +428,96 @@ button.example {
   background: #fff;
 }
 
+.views {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.views button[aria-pressed='false'],
+.controls button.other {
+  background: #fff;
+  color: #12613a;
+}
+
+.pinned {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 12px -16px 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid #c5cec8;
+  background: #fff;
+}
+
+.pinned p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.pinned button {
+  padding: 8px 12px;
+}
+
+/* Keeps whatever gets the focus out from under the pinned score. */
+html:has(.pinned) {
+  scroll-padding-top: 100px;
+}
+
+.replay {
+  margin: 16px 0;
+  padding: 12px;
+  border: 2px dashed #5b3a8c;
+  border-radius: 4px;
+}
+
+.replay .label {
+  border-color: #5b3a8c;
+  background: #5b3a8c;
+  color: #fff;
+  font-weight: 600;
+}
+
+.controls {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.controls form,
+.controls .row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 12px;
+}
+
+/* The longest, "Innings 2, over 20", must fit at 360 px. */
+.controls form {
+  grid-template-columns: 1fr auto;
+}
+
+.controls button[aria-disabled='true'] {
+  cursor: default;
+}
+
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid #6b776f;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
 :focus-visible {
   outline: 3px solid #1a5fb4;
   outline-offset: 2px;

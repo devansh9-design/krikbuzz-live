@@ -33,6 +33,16 @@ export interface CommentaryFeed {
 
 type Line = Pick<Ball, 'commentary' | 'commentarySource'>;
 
+/**
+ * The ball with that line, or the same ball if nothing changes. An AI line is final. A fallback
+ * gives way to one, but never the other way round.
+ */
+export function withLine(ball: Ball, { commentary, commentarySource }: Line): Ball {
+  if (commentary === null || ball.commentarySource === 'ai') return ball;
+  if (ball.commentary === commentary && ball.commentarySource === commentarySource) return ball;
+  return { ...ball, commentary, commentarySource };
+}
+
 export function startCommentary(options: CommentaryFeedOptions): CommentaryFeed {
   const { origin, matchId, onChange, missingAfterMs = MISSING_AFTER_MS, reloadGapMs = RELOAD_GAP_MS, spreadMs = SPREAD_MS } = options;
   /** Oldest first. */
@@ -46,13 +56,12 @@ export function startCommentary(options: CommentaryFeedOptions): CommentaryFeed 
     if (!stopped) onChange(shown.map(({ ball }) => ball).reverse());
   }
 
-  /** An AI line is final. A fallback gives way to one, but never the other way round. */
-  function setLine(seq: number, { commentary, commentarySource }: Line): boolean {
+  function setLine(seq: number, line: Line): boolean {
     const found = shown.find(({ ball }) => ball.seq === seq);
-    if (!found || commentary === null || found.ball.commentarySource === 'ai') return false;
-    if (found.ball.commentary === commentary && found.ball.commentarySource === commentarySource) return false;
-    found.ball = { ...found.ball, commentary, commentarySource };
-    return true;
+    if (!found) return false;
+    const before = found.ball;
+    found.ball = withLine(before, line);
+    return found.ball !== before;
   }
 
   /** Sets one timer for the next reload that is needed, if any. */
