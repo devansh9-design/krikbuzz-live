@@ -252,6 +252,32 @@ it('shows the scorecard of the current match', async () => {
   }
 });
 
+it('shows the match summary in Live and Replay, with real headers, outside every live region', async () => {
+  const page = await open();
+  await isLoaded(page, 'live');
+  await go(page, 'replay');
+  await isLoaded(page, 'replay');
+  const replay = view(page, 'replay');
+  await replay.getByLabel('Jump to over').selectOption('1.12');
+  await replay.getByRole('button', { name: 'Go to over' }).click();
+  await replay.getByRole('button', { name: 'Pause' }).click();
+  for (const id of ['live', 'replay'] as const) {
+    await go(page, id);
+    const summary = view(page, id).getByRole('region', { name: 'Match summary' });
+    await expect.poll(() => summary.getByRole('row').count()).toBeGreaterThanOrEqual(6);
+    expect(await summary.getByRole('columnheader').allTextContents()).toEqual([
+      'Batter', 'RRuns', 'BBalls', '4sFours', '6sSixes', 'SRStrike rate',
+      'Bowler', 'OOvers', 'MMaidens', 'RRuns', 'WWickets', 'EconEconomy',
+    ]);
+    expect(await summary.getByText('faces next').count()).toBe(1);
+    expect(await summary.getByText(/^Need \d+ runs? from \d+ balls?$/).count()).toBe(id === 'live' ? 1 : 0);
+    expect(await summary.locator('.recent .over li').count()).toBe(12);
+    if (id === 'replay') expect(await summary.getByText('Last 5 overs').count()).toBe(1);
+    expect(await view(page, id).locator('.match').innerText()).toContain('CRR');
+    expect(await summary.evaluate((each) => each.closest('[aria-live], [role=status], [role=alert], [role=log]') === null)).toBe(true);
+  }
+});
+
 it('announces only what the page means to announce', async () => {
   const page = await open();
   await isLoaded(page, 'live');

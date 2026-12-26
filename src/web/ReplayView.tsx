@@ -3,6 +3,7 @@ import { Commentary } from './Commentary.js';
 import { LoadError } from './LoadError.js';
 import { SPEEDS, type OverName, type Replay, type ReplayState, type Speed } from './replay.js';
 import { BallNow, CurrentOver, Scoreboard } from './Score.js';
+import { Summary } from './Summary.js';
 
 interface Props {
   replay: ReplayState;
@@ -62,6 +63,7 @@ export function ReplayView({ replay, player, isCurrent, onCurrent }: Props) {
       </div>
       {ball && <BallNow title="This ball" ball={ball} match={score} isLive={false} />}
       {ball && <CurrentOver balls={replay.over} />}
+      <Summary balls={replay.played} />
       {ball && <Commentary balls={replay.recent} />}
     </div>
   );

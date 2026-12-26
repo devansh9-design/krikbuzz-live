@@ -129,7 +129,7 @@ const cardOf = (balls: Ball[]) =>
   scorecardOf(balls).map(({ batting, bowling, total, extras, fallOfWickets }) => ({
     tables: [
       batting.map((each) => [`${each.player} ${each.howOut ?? 'not out'}`, each.runs, each.balls, each.fours, each.sixes, each.strikeRate?.toFixed(2) ?? '-'].map(String)),
-      bowling.map((each) => [each.player, each.overs, each.runs, each.wickets, each.economy?.toFixed(2) ?? '-'].map(String)),
+      bowling.map((each) => [each.player, each.overs, each.maidens, each.runs, each.wickets, each.economy?.toFixed(2) ?? '-'].map(String)),
     ],
     total: `${total.runs}/${total.wickets}`,
     extras: String(extras.total),
@@ -166,6 +166,12 @@ it('shows the server\'s scorecard after a reload without a connection, then goes
   // The score above it is the same match's.
   const total = await page.locator('.total strong').innerText();
   expect((await cardOnScreen(page)).at(-1)!.total).toBe(total);
+
+  // Live has the saved match's summary.
+  await go(page, 'live');
+  const summary = view(page, 'live').getByRole('region', { name: 'Match summary' });
+  expect(await summary.locator('.bowlers tbody th').first().innerText()).toContain(current!.balls.at(-1)!.bowler);
+  await go(page, 'scorecard');
 
   await page.getByRole('button', { name: 'Last finished match' }).click();
   const whole = await sameAsServer(finished!.balls);

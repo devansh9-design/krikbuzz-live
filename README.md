@@ -286,12 +286,14 @@ The live score and six tabs stay on screen: **Live, Replay, Scorecard, Predict, 
 
 - **Switching** keeps the live connection, everything loaded, and anything typed. A replay pauses while another view is open.
 - **Addresses:** `#live`, `#replay`, `#scorecard`, `#predict`, `#chat` and `#ask` open that view, and Back returns to the last one.
+- **Match summary:** in Live, Replay and the offline Live view: both batters (`*` faces next), the current and previous bowler, the partnership, the last wicket, the last 5 overs, the last 12 balls and, in a chase, the runs needed and required rate. It covers the current innings only, and is worked out in the browser from the balls. Who faces next comes from `endsAfter` in `src/shared/scoreboard.ts`, which the simulator also uses.
+- **Maidens (M):** completed overs with no runs against the bowler. Byes and leg-byes don't spoil one, but wides and no-balls do.
 - **Scorecard:** both innings of the current match, worked out in the browser from its balls. A batter appears with their first ball at the crease, so not in the moment after a wicket.
 - **Screen readers** hear wickets, results and connection changes, not every ball. Messages are also read out while the Chat view is open.
 - **Look:** light or dark follows the device. There are no animations, so reduced motion needs no setting.
 - **Errors** are tried again automatically, and have a "Try again" button. While the connection is lost, "Reconnecting…" shows beside the score in every view.
 
-`tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out.
+`tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out.
 
 ## How the offline scorecard works
 

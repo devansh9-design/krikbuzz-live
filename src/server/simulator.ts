@@ -8,6 +8,7 @@ import {
 } from '../shared/rules.js';
 import {
   countBall,
+  endsAfter,
   isInningsOver,
   newScoreboard,
   type Scoreboard,
@@ -154,21 +155,19 @@ export function applyOutcome(state: InningsState, seq: number, outcome: Outcome)
   const over = Math.floor(state.legalBalls / BALLS_PER_OVER) + 1;
   const board = countBall(state, { over, runs, wicket: dismissal !== null, legalBall });
 
-  let nextStriker = striker;
-  let nextNonStriker = nonStriker;
-  let nextBatter = state.nextBatter;
-  // After the tenth wicket nobody is left to come in, so the last pair stays as it was.
-  if (dismissal && board.wickets < MAX_WICKETS) {
-    const newBatter = state.batting.players[nextBatter]!.name;
-    nextBatter += 1;
-    if (dismissal.playerOut === striker) nextStriker = newBatter;
-    else nextNonStriker = newBatter;
-  }
+  const ballNo = (state.legalBalls % BALLS_PER_OVER) + 1;
 
-  // The one-run penalty for a wide or no-ball isn't run, so it doesn't change the strike.
-  const ranOdd = legalBall && runs % 2 === 1;
-  const overEnded = legalBall && board.legalBalls % BALLS_PER_OVER === 0;
-  if (ranOdd !== overEnded) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
+  let { nextBatter } = state;
+  // After the tenth wicket nobody is left to come in, so the last pair stays as it was.
+  let newBatter = dismissal?.playerOut ?? striker;
+  if (dismissal && board.wickets < MAX_WICKETS) {
+    newBatter = state.batting.players[nextBatter]!.name;
+    nextBatter += 1;
+  }
+  const [nextStriker, nextNonStriker] = endsAfter(
+    { striker, nonStriker, dismissal, legalBall, runs, ball: ballNo },
+    newBatter,
+  );
 
   const facts = { striker, bowler, batterRuns, extras, extrasType, freeHit, dismissal };
   return {
@@ -177,7 +176,7 @@ export function applyOutcome(state: InningsState, seq: number, outcome: Outcome)
       seq,
       innings: state.innings,
       over,
-      ball: (state.legalBalls % BALLS_PER_OVER) + 1,
+      ball: ballNo,
       runs,
       batterRuns,
       extras,

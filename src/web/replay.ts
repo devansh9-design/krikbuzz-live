@@ -36,6 +36,8 @@ export interface ReplayState {
   /** The ball just played, or null if there is none yet. */
   ball: Ball | null;
   score: ReplayScore;
+  /** Every ball up to that one, oldest first. */
+  played: readonly Ball[];
   /** The balls of that ball's over, up to it, oldest first. */
   over: Ball[];
   /** The last balls played, newest first. */
@@ -110,7 +112,7 @@ export function startReplay(options: ReplayOptions): Replay {
     const played = balls.slice(0, position);
     const ball = played.at(-1) ?? null;
     onChange({
-      startSeq, loading, error, position, ball, isPlaying, hasStopped, speed,
+      startSeq, loading, error, position, played, ball, isPlaying, hasStopped, speed,
       canGoEarlier: startSeq > 1 && loading === null && failed !== 'match',
       total: balls.length,
       score: scoreAfter(played),

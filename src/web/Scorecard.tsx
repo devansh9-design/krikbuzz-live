@@ -134,16 +134,18 @@ function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfW
           <tr>
             <th scope="col" className="name">Bowler</th>
             <Column short="O" full="Overs" />
+            <Column short="M" full="Maidens" />
             <Column short="R" full="Runs" />
             <Column short="W" full="Wickets" />
             <Column short="Econ" full="Economy" />
           </tr>
         </thead>
         <tbody>
-          {bowling.map(({ player, overs, runs, wickets, economy }) => (
+          {bowling.map(({ player, overs, maidens, runs, wickets, economy }) => (
             <tr key={player}>
               <th scope="row" className="name">{player}</th>
               <td>{overs}</td>
+              <td>{maidens}</td>
               <td>{runs}</td>
               <td>
                 <strong>{wickets}</strong>
@@ -158,7 +160,7 @@ function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfW
 }
 
 /** Short on screen, in full for a screen reader. */
-function Column({ short, full }: { short: string; full: string }) {
+export function Column({ short, full }: { short: string; full: string }) {
   return (
     <th scope="col">
       <span aria-hidden="true">{short}</span>
@@ -167,7 +169,7 @@ function Column({ short, full }: { short: string; full: string }) {
   );
 }
 
-function Sum({ label, children }: { label: string; children: ReactNode }) {
+export function Sum({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
       <dt>{label}</dt>
@@ -176,7 +178,7 @@ function Sum({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const rate = (value: number | null) => value?.toFixed(2) ?? '-';
+export const rate = (value: number | null) => value?.toFixed(2) ?? '-';
 
 /** Such as "(wides 3, byes 1)". */
 function detailsOf({ wides, noBalls, byes, legByes }: Extras): string {

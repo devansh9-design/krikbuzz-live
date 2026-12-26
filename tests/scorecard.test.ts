@@ -67,6 +67,7 @@ function check(card: InningsCard, balls: readonly CardBall[]): void {
     expect(line).toEqual({
       player: line.player,
       overs: formatOvers(ownLegal),
+      maidens: maidensOf(own),
       runs,
       wickets: own.filter((ball) => ball.wicket && ball.dismissal!.kind !== 'run_out').length,
       economy: ownLegal === 0 ? null : twoDecimals((runs / ownLegal) * 6),
@@ -77,6 +78,12 @@ function check(card: InningsCard, balls: readonly CardBall[]): void {
   expect(sum(card.batting.map(({ runs }) => runs)) + card.extras.total).toBe(card.total.runs);
   expect(sum(card.bowling.map(({ runs }) => runs)) + card.extras.byes + card.extras.legByes).toBe(card.total.runs);
 }
+
+/** Overs with six legal balls, nothing off the bat, and no wide or no-ball. */
+const maidensOf = (own: readonly CardBall[]) =>
+  [...new Set(own.map(({ over }) => over))]
+    .map((over) => own.filter((ball) => ball.over === over))
+    .filter((balls) => balls.length === 6 && balls.every((ball) => ball.legalBall && ball.batterRuns === 0)).length;
 
 function checkMatch(balls: readonly CardBall[]): void {
   const cards = scorecardOf(balls);
@@ -146,7 +153,7 @@ describe('one over, worked out by hand', () => {
         { wicket: 1, score: 13, player: 'Ann', overs: '0.4' },
         { wicket: 2, score: 13, player: 'Bo', overs: '0.5' },
       ],
-      bowling: [{ player: 'Cy', overs: '0.5', runs: 12, wickets: 1, economy: 14.4 }],
+      bowling: [{ player: 'Cy', overs: '0.5', maidens: 0, runs: 12, wickets: 1, economy: 14.4 }],
     });
   });
 

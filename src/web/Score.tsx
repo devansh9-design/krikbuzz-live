@@ -1,5 +1,6 @@
 // The match, the ball and the over, as both the Live view and a replay show them.
 
+import type { ReactNode } from 'react';
 import { oversAfter } from '../shared/rules.js';
 import type { ScoreFields } from '../shared/scoreboard.js';
 import type { Ball, Match } from '../shared/types.js';
@@ -25,14 +26,22 @@ export function Scoreboard({ match, withScore }: { match: Score; withScore: bool
       )}
       <dl>
         <Figure label="Overs" value={match.overs} />
-        <Figure label="Run rate" value={match.runRate.toFixed(2)} />
+        <Figure
+          label={
+            <>
+              <span aria-hidden="true">CRR</span>
+              <span className="hidden">Current run rate</span>
+            </>
+          }
+          value={match.runRate.toFixed(2)}
+        />
         {match.target !== null && <Figure label="Target" value={match.target} />}
       </dl>
     </section>
   );
 }
 
-function Figure({ label, value }: { label: string; value: string | number }) {
+export function Figure({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
     <div>
       <dt>{label}</dt>
@@ -81,15 +90,21 @@ export function CurrentOver({ balls }: { balls: Ball[] }) {
   return (
     <section aria-label={`Over ${balls[0]!.over}`}>
       <h3>Over {balls[0]!.over}</h3>
-      <ol className="over">
-        {balls.map((ball) => (
-          <li key={ball.seq} className={ball.wicket ? 'wicket' : undefined}>
-            <span aria-hidden="true">{shortText(ball)}</span>
-            <span className="hidden">{ball.description}</span>
-          </li>
-        ))}
-      </ol>
+      <BallMarks balls={balls} />
     </section>
+  );
+}
+
+export function BallMarks({ balls }: { balls: readonly Ball[] }) {
+  return (
+    <ol className="over">
+      {balls.map((ball) => (
+        <li key={ball.seq} className={ball.wicket ? 'wicket' : undefined}>
+          <span aria-hidden="true">{shortText(ball)}</span>
+          <span className="hidden">{ball.description}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

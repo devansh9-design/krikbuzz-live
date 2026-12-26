@@ -1448,3 +1448,41 @@ Everything is updated and pushed except O2: your message still had both choices 
 No code changed, so I didn't run the test suite.
 
 For O2, will you suspend all five other Render services from 1 to 31 January, or keep some running, and which?
+
+## 26 Dec 2026, match summary on Live, Replay and offline
+
+**Prompt**
+
+````text
+Read src/shared/scorecard.ts, scoreboard.ts and src/web (Live, Replay, Scorecard, offline). Build only this, in the browser. No server, API or database changes, and don't change any existing formula.
+
+On Live, Replay and the offline view, add a compact match summary:
+1. Current batters: R, B, 4s, 6s, SR, with * and hidden text for who faces next. Use the simulator's own strike rule from one shared function. After a wicket, show "New batter coming in" until their first ball.
+2. Current and previous bowler: O, M, R, W, Econ. Also add M to the full scorecard. A maiden is a completed over of 6 legal balls with no runs against the bowler: byes and leg-byes don't spoil it, wides and no-balls do.
+3. Partnership: all runs added since the last wicket, extras included, and legal balls.
+4. Last wicket: batter, how out, runs (balls), team score and over.
+5. Last 5 overs: runs and wickets in the last 30 legal balls. Hide it before then.
+6. Recent: the last 12 deliveries, with over breaks.
+7. In a chase: "Need X runs from Y balls" and required rate = runs needed x 6 / legal balls left. Hide it when the match ends.
+
+Label the run rate "CRR". Keep our own design, real table headers, 360 px, keyboard and contrast rules. Don't announce these changes to screen readers.
+
+TESTS: compare with a separate count for 200 simulated matches, including wickets, run-outs at either end, extras, maidens with byes, innings changes, ties and the last ball. Existing tests must pass.
+
+FINISH: full suite and the build. Check all three views in the browser at 360 px and desktop width. Update README and AI_LOG. Don't commit or push. Short summary only.
+````
+
+**Response**
+
+The match summary is on Live, Replay and the offline view, and the full scorecard now has an M column. Nothing is committed or pushed.
+
+- **Tests:** the build passes, and so do 1,045 of 1,046 tests in the full suite. The other, "after downtime bowls one ball at once, then waits as usual", took 415 ms against a 300 ms limit. README already lists it as sometimes failing under load, and it passed when I reran its file alone.
+- **200 matches:** the summary matches a separate count after every ball, and who faces next matches the simulator's own state.
+- **Browser:** I checked all three views at 360 px and 1280 px. Nothing overflows sideways.
+- **One server file changed:** to share the strike rule, I moved it out of `simulator.ts` into `endsAfter` in `src/shared/scoreboard.ts`. The rule is the same.
+- **Existing tests edited:** the scorecard and offline tests now expect the M column.
+
+Three choices of mine:
+- The summary covers the current innings only, so between innings it shows just the chase.
+- "Last 5 overs" includes a wide or no-ball bowled just before the first of the 30 legal balls, so it is right at the end of an over.
+- The full scorecard's total still says "run rate", because a finished innings has no current rate.

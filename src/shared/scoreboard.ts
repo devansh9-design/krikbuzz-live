@@ -62,6 +62,21 @@ export function isInningsOver(board: Scoreboard): boolean {
   );
 }
 
+/**
+ * Who is at each end for the next ball: the striker, then the non-striker. `newBatter` takes the
+ * place of whoever was out.
+ */
+export function endsAfter<Name extends string | null>(
+  { striker, nonStriker, dismissal, legalBall, runs, ball }: Pick<Ball, 'striker' | 'nonStriker' | 'dismissal' | 'legalBall' | 'runs' | 'ball'>,
+  newBatter: Name,
+): [string | Name, string | Name] {
+  const stays = (player: string) => (dismissal?.playerOut === player ? newBatter : player);
+  // The one-run penalty for a wide or no-ball isn't run, so it doesn't change the strike.
+  const ranOdd = legalBall && runs % 2 === 1;
+  const overEnded = legalBall && ball === BALLS_PER_OVER;
+  return ranOdd === overEnded ? [stays(striker), stays(nonStriker)] : [stays(nonStriker), stays(striker)];
+}
+
 /** Two decimals; 0 before a legal ball. */
 export function runRate(score: number, legalBalls: number): number {
   if (legalBalls === 0) return 0;

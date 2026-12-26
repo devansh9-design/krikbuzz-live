@@ -26,6 +26,8 @@ export interface BatterLine {
 export interface BowlerLine {
   player: string;
   overs: string;
+  /** Completed overs without a run against the bowler. Byes and leg-byes don't count against them. */
+  maidens: number;
   /** Without byes and leg-byes. */
   runs: number;
   /** Without run-outs. */
@@ -75,10 +77,12 @@ export function scorecardOf(balls: readonly CardBall[]): InningsCard[] {
 function cardOf(balls: readonly CardBall[]): InningsCard {
   const { innings, battingTeam } = balls[0]!;
   const batting = new Map<string, Omit<BatterLine, 'strikeRate'>>();
-  const bowling = new Map<string, { runs: number; wickets: number; legalBalls: number }>();
+  const bowling = new Map<string, { runs: number; wickets: number; legalBalls: number; maidens: number }>();
   const extras: Extras = { total: 0, wides: 0, noBalls: 0, byes: 0, legByes: 0 };
   const fallOfWickets: FallenWicket[] = [];
   let board: Scoreboard = newScoreboard();
+  /** Against the bowler, in the current over. */
+  let overRuns = 0;
 
   for (const ball of balls) {
     const { striker, nonStriker, bowler, batterRuns, extrasType, dismissal } = ball;
@@ -94,10 +98,18 @@ function cardOf(balls: readonly CardBall[]): InningsCard {
     if (batterRuns === 4) facing.fours++;
     if (batterRuns === 6) facing.sixes++;
 
-    if (!bowling.has(bowler)) bowling.set(bowler, { runs: 0, wickets: 0, legalBalls: 0 });
+    if (!bowling.has(bowler)) bowling.set(bowler, { runs: 0, wickets: 0, legalBalls: 0, maidens: 0 });
     const figures = bowling.get(bowler)!;
-    if (extrasType !== 'bye' && extrasType !== 'leg_bye') figures.runs += ball.runs;
-    if (ball.legalBall) figures.legalBalls++;
+    const conceded = extrasType === 'bye' || extrasType === 'leg_bye' ? 0 : ball.runs;
+    figures.runs += conceded;
+    overRuns += conceded;
+    if (ball.legalBall) {
+      figures.legalBalls++;
+      if (board.legalBalls % BALLS_PER_OVER === 0) {
+        if (overRuns === 0) figures.maidens++;
+        overRuns = 0;
+      }
+    }
 
     if (extrasType) {
       extras.total += ball.extras;
@@ -128,9 +140,10 @@ function cardOf(balls: readonly CardBall[]): InningsCard {
       runRate: runRate(board.score, board.legalBalls),
     },
     fallOfWickets,
-    bowling: [...bowling].map(([player, { runs, wickets, legalBalls }]) => ({
+    bowling: [...bowling].map(([player, { runs, wickets, legalBalls, maidens }]) => ({
       player,
       overs: formatOvers(legalBalls),
+      maidens,
       runs,
       wickets,
       economy: legalBalls === 0 ? null : Math.round((runs * BALLS_PER_OVER * 100) / legalBalls) / 100,

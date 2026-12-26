@@ -17,6 +17,7 @@ import { NO_RESULTS, startResults, type Results } from './results.js';
 import { BallNow, CurrentOver, Scoreboard } from './Score.js';
 import { NOTHING_SAVED, startSaved, viewOfSaved, type Saved } from './saved.js';
 import { Scorecards, type Choice } from './Scorecard.js';
+import { Summary } from './Summary.js';
 import { useView, VIEWS, type ViewId } from './views.js';
 
 /** A saved match can stand in for the live one here. The other views need a connection. */
@@ -138,6 +139,7 @@ export function App() {
         <Scoreboard match={view.match} withScore={false} />
         <BallNow title={savedAt === null ? 'Latest ball' : 'Last saved ball'} ball={view.latest} match={view.match} isLive={savedAt === null} />
         {view.over.length > 0 && <CurrentOver balls={view.over} />}
+        <Summary balls={view.balls} />
         {isLiveMatch && <Commentary balls={lastBalls} />}
         {view.match.lastResult && !view.latest?.result && (
           <p className="muted">Previous match: {view.match.lastResult}</p>

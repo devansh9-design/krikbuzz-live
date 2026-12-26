@@ -483,6 +483,45 @@ dt {
   color: var(--on-danger);
 }
 
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.summary h3,
+.summary h4 {
+  margin: 0;
+}
+
+.summary th,
+.summary td {
+  padding: 4px;
+}
+
+.summary .sums {
+  margin: 0;
+}
+
+/* Fits "Partnership" and "Last 5 overs". */
+.summary .sums dt {
+  flex-basis: 88px;
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+}
+
+.summary .sums dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 4px;
+}
+
 .commentary,
 .messages,
 .answer {
