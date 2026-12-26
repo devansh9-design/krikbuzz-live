@@ -6,7 +6,10 @@ import './styles.css';
 // Only the built page has one. Without it, everything but opening the page offline still works.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
+    // The browser looks for a new version by itself too, but later.
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+      .then((registration) => registration.update())
+      .catch(() => undefined);
   });
 }
 

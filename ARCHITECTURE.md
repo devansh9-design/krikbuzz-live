@@ -169,7 +169,7 @@ After a reconnect, the feed recovers from its own last `seq`, and the replay rer
 ## How the page works without a connection
 
 - **The service worker** (`src/web/sw.js`) keeps the built files, and nothing else. The build fills in their names and a version made from their contents (`vite.config.ts`), so any change makes a new version. A new version is installed only if the server already serves it, because during a deployment the old server can still answer.
-- **Network first for the page.** The host may answer with its own "starting" page while the server wakes up, so the service worker recognises ours by its `application-name`.
+- **Network first for the page.** The host may answer with its own "starting" page while the server wakes up, so the service worker recognises ours by its `application-name`. Cloudflare's check for a human, marked by its `cf-mitigated` header, is let through.
 - **Two matches in IndexedDB** (`src/web/storage.ts`), written in one transaction, so they are both new or both old. `src/web/saved.ts` decides what to keep. It only listens to the live feed, so its failures can't reach that feed.
 - **The match before the current one** is recognised by its last `seq`, which must be one below the current match's first. So a copy from before a database restore is never offered.
 - **One set of components.** A saved match has the same shape as the live one, so Live and Scorecard draw both. `src/web/connection.ts` decides when the saved one stands in.

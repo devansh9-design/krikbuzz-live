@@ -14,6 +14,9 @@ const PAGE_WAIT_MS = 4000;
 /** The host can answer with a page of its own while the server is waking up. */
 const isOurPage = (html) => html.includes('<meta name="application-name" content="Krikbuzz Live"');
 
+/** Cloudflare, in front of the host, can ask for proof of a human. Only the visitor can answer, so they must see it. */
+const isCheck = (page) => page.headers.get('cf-mitigated') === 'challenge';
+
 async function install() {
   const cache = await caches.open(CACHE);
   try {
@@ -41,7 +44,10 @@ async function openPage(request) {
   const saved = await caches.open(CACHE).then((cache) => cache.match('/'));
   const fromNetwork = fetch(request);
   if (!saved) return fromNetwork;
-  const ours = fromNetwork.then(async (page) => (page.ok && isOurPage(await page.clone().text()) ? page : saved)).catch(() => saved);
+  const ours = fromNetwork.then(async (page) => {
+    if (isCheck(page)) return page;
+    return page.ok && isOurPage(await page.clone().text()) ? page : saved;
+  }).catch(() => saved);
   const tooLate = new Promise((resolve) => setTimeout(() => resolve(saved), PAGE_WAIT_MS));
   return Promise.race([ours, tooLate]);
 }

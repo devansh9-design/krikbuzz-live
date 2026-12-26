@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AxeResults } from 'axe-core';
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
 import { build } from 'vite';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import type { RunningServer } from '../src/server/server.js';
 import { openStore } from '../src/server/store.js';
 import { scorecardOf } from '../src/shared/scorecard.js';
@@ -263,6 +263,26 @@ for (const [name, listener] of answers) {
   }, 60_000);
 }
 
+it('shows Cloudflare\'s check instead of hiding it behind the saved page', async () => {
+  const { page } = await visit();
+  await stopServer();
+  const cloudflare = createServer((_request, response) =>
+    response.writeHead(429, { 'Content-Type': 'text/html', 'cf-mitigated': 'challenge' }).end('<title>Just a moment</title><p>Are you human?</p>'),
+  ).listen(port, 'localhost');
+  await new Promise((resolve) => cloudflare.once('listening', resolve));
+  try {
+    await page.reload();
+    await page.getByText('Are you human?').waitFor();
+  } finally {
+    cloudflare.closeAllConnections();
+    await new Promise((resolve) => cloudflare.close(resolve));
+  }
+  // Once it is passed, the site opens as usual.
+  await serve();
+  await page.reload();
+  await isLive(page);
+}, 60_000);
+
 it('says so when nothing is saved, and on a first visit leaves it to the browser', async () => {
   const context = await browser.newContext({ viewport: PHONE });
   const page = await context.newPage();
@@ -286,6 +306,8 @@ it('says so when nothing is saved, and on a first visit leaves it to the browser
 }, 60_000);
 
 it('replaces the old version, and removes its files', async () => {
+  // The other tests use the first version, also if this one fails.
+  onTestFinished(stopServer);
   const { context, page } = await visit();
   const cached = () => page.evaluate(async () => {
     const names = await caches.keys();
@@ -312,7 +334,6 @@ it('replaces the old version, and removes its files', async () => {
   await page.reload();
   await isOffline(page);
   expect(await running()).toBe(newScript);
-  await stopServer();
 }, 60_000);
 
 const blocks: [string, () => void][] = [

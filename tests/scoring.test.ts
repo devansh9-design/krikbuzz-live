@@ -187,9 +187,14 @@ describe('overs bowled by a server that does not score', () => {
 
       while (!all.at(-1)?.result) await oldBowls();
       for (let n = 0; n < 9; n++) await oldBowls();
-      const pending = async () =>
-        (await pool.query(`SELECT count(*)::int AS n FROM predictions WHERE status = 'pending'`)).rows[0].n;
-      expect(await pending()).toBeGreaterThan(90);
+      // The old server has settled none of them, however short the match was.
+      const { rows: [made] } = await pool.query(
+        `SELECT count(*)::int AS all, count(*) FILTER (WHERE status = 'pending')::int AS pending
+         FROM predictions WHERE user_id = ANY($1)`,
+        [fans.map(({ id }) => id)],
+      );
+      expect(made.all).toBeGreaterThan(0);
+      expect(made.pending).toBe(made.all);
       const restarted = await openStore(pool);
       await restarted.settle();
       await check();

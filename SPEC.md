@@ -577,7 +577,7 @@ The app is designed for phones first, with Live, Replay, Scorecard, Predict, Cha
 
 After one visit with a connection, the scorecard opens without one, always marked as saved.
 
-- **App files:** a service worker keeps only the built files, in one cache for each version. It never handles API requests, logins or the WebSocket. The page is loaded from the network first; the saved copy opens only if that fails, takes over 4 s, or brings a page that isn't ours. A new version removes the old one's files.
+- **App files:** a service worker keeps only the built files, in one cache for each version. It never handles API requests, logins or the WebSocket. The page is loaded from the network first; the saved copy opens only if that fails, takes over 4 s, or brings a page that isn't ours. The one exception is Cloudflare's check for a human, which is always shown, because only the visitor can answer it. A new version removes the old one's files.
 - **Matches:** IndexedDB holds the balls and details of the current match, written at most once every 3 s, and of the match that ended just before it. Every write replaces both, so nothing older is left. A match never followed on this device is loaded once from `GET .../balls`.
 - **On screen:** without a live match, the saved one stands in for it in Live and Scorecard, with "Offline: saved at" and the time. This happens at once if the device is offline or a request fails, after 3 s while the page loads, and after 10 s of reconnecting. The other views say that they need a connection.
 - **Nothing is queued:** no message, question or prediction is ever sent later by itself.

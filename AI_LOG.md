@@ -1300,3 +1300,44 @@ The offline scorecard works locally: open the site once, lose the connection, op
 3. Type a chat message without sending it, then turn airplane mode on and off. Is the text still there, and was nothing sent?
 4. Install it from the browser's menu (on iPhone: Share, then Add to Home Screen). Is the icon right? Open the installed app once online, then repeat step 1 in it.
 5. Open the site after it has been idle for 15 minutes or more. Does the saved score show while the server wakes up?
+
+## 26 Dec 2026, offline scorecard committed
+
+**Prompt**
+
+````text
+commit as "Feature 11: Offline scorecard" and push
+````
+
+**Response**
+
+The offline scorecard is live, pushed as `d8f38cf`. The new version was up about a minute and a half after the push.
+
+I checked it once on the live link in a desktop browser at phone width. After going offline and reloading, it showed the same score with "Offline: saved at 19:27", and the last finished match opened. Back online, it went live without a refresh, and the next 3 balls came in order with no errors. The bonus stays "In progress" until you've checked it on your phone.
+
+**One problem to fix:** just after the push, Cloudflare, in front of Render, answered my command-line checks with a "prove you're human" page (429) for about a minute. If a returning visitor ever gets that page, the new service worker would treat it as a failed load and show the saved match instead. They would never see the check, so they could stay "Offline" until Cloudflare stopped asking. I haven't seen this happen in a browser. The fix is small: let Cloudflare's page through.
+
+This exchange was added to AI_LOG after the push, so that edit isn't committed.
+
+Should I make that fix and test it, without committing?
+
+## 26 Dec 2026, Cloudflare's check and the saved page
+
+**Prompt**
+
+````text
+Make the fix
+````
+
+**Response**
+
+Fixed: if Cloudflare asks a returning visitor to prove they're human, they now see that page instead of the saved match. The new browser test fails without the fix and passes with it. All 1,025 tests and the build pass. Nothing is committed or live.
+
+The full suite needed three runs, and the first two led to two more small changes:
+
+- **Updates arrive sooner:** in the first run, a new version hadn't replaced the old one within 10 s. I couldn't make that happen again, so I don't know the cause. The page now asks for a new version as soon as it opens, which cut the wait from about 2.6 s to 1.1 s in repeated tests.
+- **A scoring test that failed by chance:** it expected more than 90 predictions, but a short random match gave exactly 90. It now checks that every prediction is still waiting, which is what it was meant to prove. Scoring itself is unchanged.
+
+SPEC, ARCHITECTURE and AI_LOG are updated.
+
+Should I commit this as "Fix Cloudflare check hidden by the saved page" and push it?
