@@ -9,7 +9,9 @@
     "start": "node --env-file-if-exists=.env dist/server/index.js",
     "test:load": "node scripts/load-test.mjs",
     "test:auth": "node --env-file-if-exists=.env scripts/test-auth.mjs",
-    "test:predict": "node scripts/test-predict.mjs"
+    "test:predict": "node scripts/test-predict.mjs",
+    "test:chat": "node scripts/test-chat.mjs",
+    "test:moderation": "node --env-file-if-exists=.env scripts/test-moderation.mjs"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

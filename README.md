@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over and climb a leaderboard, and an admin can start an extra match called `sandbox`. Watching never needs a login. Everything else in the description above is planned.
+**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Watching never needs a login. Everything else in the description above is planned.
 
 **Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute.
 
@@ -21,10 +21,10 @@ A feature is marked **Done** only once its tests pass on the live link.
 | Feature | Status |
 |---|---|
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
-| M2 Live feed and scoreboard | **Done.** On the live link on 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. SPEC still requires calibrated scores (3.9) and a compressed full history (3.3); neither is built |
+| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Left: calibrated scores (SPEC 3.9) and a compressed full history (SPEC 3.3) |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
-| M5 Fan chat and moderation | Not started |
+| M5 Fan chat and moderation | In progress: works locally, and `test:moderation` passed with the real Gemini on 26 Dec 2026. Left: `test:chat` and the 50-client load test on the live link |
 | M6 AI commentary and Ask the match | Not started |
 | M7 Mobile interface and accessibility | Not started |
 | Bonus: offline scorecard | Not started |
@@ -36,7 +36,7 @@ Needs Node 22.12 or later, 24, or 26 (tested with Node 24.11 on Windows 11) and 
 
 1. Create two databases, `krikbuzz_dev` and `krikbuzz_test`. **The tests delete everything in the test one.**
 2. Copy `.env.example` to `.env` and put your PostgreSQL password in both URLs. Never commit `.env`.
-3. In `.env`, also fill in `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The server doesn't start without them.
+3. In `.env`, also fill in `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The server doesn't start without them. For AI moderation of chat, also fill in `GEMINI_API_KEY`, `GEMINI_RPM`, `GEMINI_TPM` and `GEMINI_RPD`. Without a key, the local rules check the chat alone.
 4. Run:
 
 ```
@@ -76,7 +76,19 @@ npm run test:auth -- http://localhost:3000
 
 With `--forged`, it checks only that forged address headers can't get around the login limit, and needs no admin login.
 
-All three scripts leave their accounts in the database, with addresses such as `check-…@example.com`, `load-…@example.com` and `predict-…@example.com`. Accounts that predicted stay on the leaderboard, as `Load 1` or `Predict check`.
+To check chat. Two new fans join: one sends messages, and the other receives them live. It checks that abuse gets 422 and a sixth message 429, that neither reaches anyone, and that sending works again after `Retry-After`. It prints every response time and fails above 2.5 s. Its messages stay in the public chat:
+
+```powershell
+npm run test:chat -- http://localhost:3000
+```
+
+To check the real Gemini, after `npm run build`. It sends 20 sample messages in English, Hindi and Hinglish, without the local word list, and prints each verdict, its time and its tokens. It needs the key and its limits in `.env`, and uses 20 of the day's requests, which a running server doesn't know about:
+
+```powershell
+npm run test:moderation
+```
+
+These scripts leave their accounts in the database, with addresses such as `check-…@example.com`, `load-…@example.com`, `predict-…@example.com` and `chat-…@example.com`. Accounts that predicted stay on the leaderboard, as `Load 1` or `Predict check`.
 
 ### Environment variables
 
@@ -90,7 +102,9 @@ All three scripts leave their accounts in the database, with addresses such as `
 | `LOG_BALL_TIMING` | Optional | `1` logs one line for each ball with the milliseconds spent on each step: starting `late`, getting a connection (`connect`), `begin`, `lock`, `write`, `commit`, `broadcast`, and `flush` (until the network has taken it for every client) |
 | `JWT_SECRET` | Required | Signs login tokens. At least 32 characters. Changing it logs everyone out |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Required | The admin account, created at startup. A changed password replaces the old one at the next start. If a fan already has that email, nothing changes and an error is logged |
-| `GEMINI_API_KEY` | Planned | See SPEC section 3.13 |
+| `GEMINI_API_KEY` | For AI | From a Google project with **no billing account**. Without it, chat is checked by the local rules alone |
+| `GEMINI_RPM`, `GEMINI_TPM`, `GEMINI_RPD` | With the key | Your limits for requests a minute, input tokens a minute and requests a day, from the Rate limit page in Google AI Studio. With a key, the server refuses to start without them |
+| `GEMINI_MODEL` | Optional | Default `gemini-3.5-flash-lite` |
 
 ### API so far
 
@@ -103,11 +117,27 @@ All three scripts leave their accounts in the database, with addresses such as `
 | `POST /api/matches/:id/predictions` `{innings,over,bucket}` | Login needed. 201 with the prediction. Only the next over is open; otherwise 409 `over_not_open`, or 409 `prediction_exists` for a second pick |
 | `GET /api/matches/:id/predictions?matchStartSeq=` | Login needed. The caller's own, newest first: for the current match and the one before, or for the match starting at that `seq` |
 | `GET /api/matches/:id/leaderboard` | Every fan with a scored prediction, across all matches |
+| `POST /api/matches/:id/chat` `{text}` | Login needed. 201 with the message, 422 `message_blocked` for abuse, or 429 with `Retry-After` after 5 messages. Text has 1 to 300 characters |
+| `GET /api/matches/:id/chat` | The last 50 visible messages, oldest first |
 | `GET /api/matches` | `demo`, then `sandbox` |
 | `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
 | `/ws?matchId=:id&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
 
-The WebSocket sends `ball` messages, and an `over_result` right after each over's last ball. An `over_result` has no `seq`, and goes only to clients that are already live. The server ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
+The WebSocket sends `ball` messages, and an `over_result` right after each over's last ball. An `over_result` has no `seq`, and goes only to clients that are already live. A `chat` message has no `seq` either, and goes to every open client. The server ignores anything sent to it. It closes with 4400 for an invalid `since`, 4404 for an unknown match and 1001 when the server stops.
+
+## How chat is checked
+
+1. A local word list (`src/server/word-list.ts`) blocks English, Hindi and Hinglish abuse at once, including swear words and simple disguises.
+2. Gemini judges the rest, within 2 s. It gets only the text, with emails and phone numbers replaced.
+3. If Gemini is late, fails or has no quota left, the local rules decide. That is **not** AI moderation, so the message is stored as `local` instead of `ai`.
+
+Chat may use 35% of `GEMINI_RPD`. To see who decided, in the database:
+
+```sql
+SELECT status, moderated_by, count(*) FROM chat_messages GROUP BY 1, 2;
+```
+
+Google's request format was taken from its [documentation](https://ai.google.dev/api/generate-content) on 26 Dec 2026. With the real `gemini-3.5-flash-lite`, `test:moderation` passed the same day from a home computer: 20 of 20 verdicts as expected, all within 2 s (median 943 ms, slowest 1416 ms), about 295 tokens each. In an earlier run of 7 messages, one took 1935 ms, so some may miss the 2 s limit.
 
 ## Load test (live link)
 
@@ -185,6 +215,8 @@ A shorter run on 25 Dec 2026 also created 50 accounts, all together. 50 clients 
 
 Another 60 s run on 25 Dec 2026 added predictions: 50 clients, 24 balls, none missing, repeated or out of order, at most 6 ms between the first and last client, and a longest gap of 2.56 s. All 50 new accounts predicted the same over together. All 50 were accepted, in 62 ms (median) to 110 ms, and all were scored correctly.
 
+On 26 Dec 2026, a 60 s run with `test:chat`, `test:predict` and `test:auth` running beside it also passed: 50 clients, 24 balls, none missing, repeated or out of order, at most 3 ms between the first and last client, and a longest gap of 2.54 s. All 50 predictions were accepted and scored correctly. `test:chat` passed too, with a slowest response of 27 ms, but without a Gemini key.
+
 Balls received while catching up after a reconnect aren't timed. "Received after `emittedAt`" compares two clocks, so against a server on another computer it includes any difference between them. With fewer than 20 clients, half are cut off instead of 10.
 
 ## Visitor addresses
@@ -225,6 +257,11 @@ In this build:
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
 - Clients catching up each read history from the database. The shared history blocks in SPEC 3.5 aren't built.
 - Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.
+- The word list can't know every insult or spelling. Words that also have an ordinary meaning, such as "kutta" (a dog), are left to Gemini, so they pass when it can't answer. All swear words on the list are blocked, even in friendly use.
+- Emails and phone numbers are replaced before text goes to Gemini, but unusual ways of writing them can be missed. The page asks fans not to share any.
+- After a restart, today's Gemini requests are counted from messages stored as `ai`. Requests that failed or timed out aren't in that count.
+- While a deployment runs two servers, a chat message reaches live only the clients of the server that took it. The others get it when their page next loads the chat.
+- The chat limit is kept in memory, so a restart clears it. The page shows only the last 50 messages after a reconnect that missed more.
 - The leaderboard lists every fan with a scored prediction, with no limit or pages.
 - The `sandbox` match can be followed only through the API and WebSocket. It has no page, and starting it has no button.
 - Changing `ADMIN_EMAIL` creates another admin. The old one stays an admin until it is changed in the database.
@@ -242,7 +279,7 @@ The project uses only free services, so some requirements can't be guaranteed. S
 ## AI usage
 
 - **While building:** Claude Code (Claude Opus 5.6) helped write the specification and these documents. [AI_LOG.md](AI_LOG.md) records prompts and responses from 23 Dec 2026.
-- **In the product (planned):** Gemini Flash-Lite for commentary, chat moderation and understanding questions. It never supplies the numbers in "Ask the match" answers.
+- **In the product:** Gemini Flash-Lite checks chat messages. **Planned:** commentary and understanding questions. It never supplies the numbers in "Ask the match" answers.
 
 ## Credits
 

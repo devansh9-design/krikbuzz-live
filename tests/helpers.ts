@@ -8,10 +8,11 @@ import type { Accounts } from '../src/server/accounts.js';
 import { createToken } from '../src/server/tokens.js';
 import { createHub, type HubOptions } from '../src/server/hub.js';
 import { startServer, type ServerOptions } from '../src/server/server.js';
+import type { Chat } from '../src/server/chat.js';
 import type { Predictions } from '../src/server/predictions.js';
 import type { MatchStore } from '../src/server/store.js';
 import { openOver } from '../src/shared/predictions.js';
-import type { Ball, BallsResponse, MatchesResponse, OverResult } from '../src/shared/types.js';
+import type { Ball, BallsResponse, ChatEvent, ChatMessage, MatchesResponse, OverResult } from '../src/shared/types.js';
 
 try {
   process.loadEnvFile('.env');
@@ -40,7 +41,7 @@ export async function wipe(pool: pg.Pool): Promise<void> {
   if (!/(^|_)test($|_)/.test(rows[0].name)) throw new Error('Refusing to wipe a non-test database');
   await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
   await pool.query(
-    `DROP TABLE IF EXISTS ${SCHEMA}.predictions, ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
+    `DROP TABLE IF EXISTS ${SCHEMA}.chat_messages, ${SCHEMA}.predictions, ${SCHEMA}.balls, ${SCHEMA}.match_cycles, ${SCHEMA}.matches,
        ${SCHEMA}.schema_migrations, ${SCHEMA}.users`,
   );
 }
@@ -101,6 +102,29 @@ export const predict = async (port: number, fan: Fan, body: object): Promise<num
   await response.arrayBuffer();
   return response.status;
 };
+
+export interface ChatReply {
+  status: number;
+  body: ChatMessage & { error?: { code: string; message: string } };
+  retryAfter: string | null;
+  ms: number;
+}
+
+/** Sends a chat message to a running server. */
+export async function say(port: number, fan: Fan | null, text: unknown, id = 'demo'): Promise<ChatReply> {
+  const started = performance.now();
+  const response = await fetch(`http://localhost:${port}/api/matches/${id}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(fan && { Authorization: `Bearer ${fan.token}` }) },
+    body: JSON.stringify({ text }),
+  });
+  const body = (await response.json()) as ChatReply['body'];
+  return { status: response.status, body, retryAfter: response.headers.get('retry-after'), ms: performance.now() - started };
+}
+
+export const chatHistory = async (port: number, id = 'demo') =>
+  ((await (await fetch(`http://localhost:${port}/api/matches/${id}/chat`)).json()) as { messages: ChatMessage[] }).messages;
+
 /** The over that can be predicted now. */
 export const openNow = async (port: number) => {
   const response = await fetch(`http://localhost:${port}/api/matches`);
@@ -110,8 +134,10 @@ export const openNow = async (port: number) => {
 /** The API and hub without a timer, so a test decides when each ball is published. */
 export async function startHub(store: MatchStore, options: Partial<HubOptions> = {}) {
   const stores = { demo: store, sandbox: store };
-  // These tests don't log in or predict.
-  const app = buildApp({ stores, accounts: {} as Accounts, predictions: {} as Predictions });
+  // These tests don't log in, predict or chat.
+  const app = buildApp({
+    stores, accounts: {} as Accounts, predictions: {} as Predictions, chat: {} as Chat,
+  });
   const errors: unknown[] = [];
   const hub = createHub({ stores, onError: (error) => errors.push(error), ...options });
   app.server.on('upgrade', hub.upgrade);
@@ -139,6 +165,7 @@ export class Viewer {
   readonly times: number[] = [];
   /** Each over result, with the seq of the ball received just before it. */
   readonly overs: { result: OverResult; after: number }[] = [];
+  readonly chats: ChatMessage[] = [];
   closeCode: number | null = null;
   socket!: WebSocket;
 
@@ -161,6 +188,10 @@ export class Viewer {
       const text = String(data);
       if (text.startsWith('{"type":"over_result"')) {
         this.overs.push({ result: JSON.parse(text) as OverResult, after: this.lastSeq });
+        return;
+      }
+      if (text.startsWith('{"type":"chat"')) {
+        this.chats.push((JSON.parse(text) as ChatEvent).message);
         return;
       }
       this.frames.push(text);

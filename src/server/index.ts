@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { authSettings, ballInterval, databaseSettings } from './config.js';
+import { aiSettings, authSettings, ballInterval, databaseSettings } from './config.js';
 import { createPool, openAll } from './db.js';
 import { startServer } from './server.js';
 import { reportStartupError } from './startup.js';
@@ -11,6 +11,7 @@ const STOP_WITHIN_MS = 10_000;
 try {
   const intervalMs = ballInterval();
   const auth = authSettings();
+  const gemini = aiSettings();
   const { url, ssl } = databaseSettings();
   const pool = createPool(url, { ssl });
   await openAll(pool);
@@ -20,6 +21,7 @@ try {
   const server = await startServer({
     pool,
     auth,
+    gemini,
     onRender,
     host,
     port: Number(process.env.PORT ?? 3000),
@@ -28,6 +30,7 @@ try {
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
   console.log(`Krikbuzz Live is running at http://${host}:${server.port}`);
+  console.log(gemini ? `Chat is checked by ${gemini.model}.` : 'No GEMINI_API_KEY: chat is checked by the local rules only.');
 
   let stopping = false;
   const stop = async () => {

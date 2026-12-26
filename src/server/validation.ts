@@ -1,6 +1,7 @@
 // Checks request bodies against the limits in SPEC 3.3. Unknown fields, such as "role" at
 // signup, are ignored. No message repeats what was sent.
 
+import { cleanChatText, isSendable, MAX_CHAT_LENGTH } from '../shared/chat.js';
 import { BUCKETS, type Bucket } from '../shared/predictions.js';
 import { OVERS_PER_INNINGS } from '../shared/rules.js';
 import { SCENARIOS, type Scenario } from '../shared/types.js';
@@ -89,6 +90,17 @@ export function predictionRequest(body: unknown): Pick {
     throw invalid(`bucket must be one of: ${BUCKETS.join(', ')}.`);
   }
   return { innings, over: over as number, bucket: bucket as Bucket };
+}
+
+/** PostgreSQL can't store some control characters, and none of these belongs in a message. */
+const CONTROL_EXCEPT_SPACES = /(?![\t\n\r])\p{Cc}/u;
+
+export function chatRequest(body: unknown): { text: string } {
+  const text = cleanChatText(textOf(fieldsOf(body), 'text'));
+  if (!isSendable(text) || CONTROL_EXCEPT_SPACES.test(text)) {
+    throw invalid(`A message must have 1 to ${MAX_CHAT_LENGTH} characters.`);
+  }
+  return { text };
 }
 
 export interface SimulateRequest {

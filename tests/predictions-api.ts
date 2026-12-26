@@ -5,6 +5,8 @@ import type pg from 'pg';
 import { expect } from 'vitest';
 import { openAccounts } from '../src/server/accounts.js';
 import { buildApp } from '../src/server/app.js';
+import { NO_AI } from '../src/server/ai.js';
+import { openChat } from '../src/server/chat.js';
 import { createLimit } from '../src/server/limit.js';
 import { openPredictions } from '../src/server/predictions.js';
 import { openStores, type MatchStores } from '../src/server/store.js';
@@ -21,6 +23,7 @@ export async function openApi(pool: pg.Pool): Promise<void> {
     stores,
     accounts: await openAccounts(pool, TEST_AUTH.jwtSecret),
     predictions: openPredictions(pool, createLimit()),
+    chat: openChat(pool, createLimit(), NO_AI),
   });
 }
 

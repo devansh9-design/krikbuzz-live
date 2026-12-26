@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users` and `predictions` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, moderated chat, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions` and `chat_messages` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -63,6 +63,18 @@ The row lock means two servers can't both write the same ball. Saving a predicti
 - **Scoring** happens in the same transaction as the over's last ball, and changes only `pending` predictions. So the ball and its points are saved together or not at all.
 - **Other servers' overs.** During a deployment, the server from before predictions can bowl an over without scoring it. Each server therefore also settles older pending predictions, at startup and whenever it sees an over end. It remembers how far it has settled, so it reads only the index entries after that.
 - **`over_result`** goes to live clients right after the over's last ball, on every server. It has no `seq` and isn't stored, so a client can miss it. The page therefore reloads its predictions and the leaderboard when it opens, on login, after a reconnect and whenever it sees an over end, spread over 1 s.
+
+## How a chat message travels
+
+1. The server checks the login, the match, the text and the fan's limit. A message counts towards the limit from its arrival until 10 s after its response is sent, so slow moderation can't let a sixth one through.
+2. The local word list decides first, in `src/server/word-list.ts`. Then `src/server/moderation.ts` asks Gemini, for at most 2 s.
+3. The message is saved once, with the decision. Only then does it take a database connection, so waiting for Gemini never holds one.
+4. If it is visible, the hub sends it to every open client. It has no `seq`, and isn't counted among a client's unsent balls.
+
+- **The AI module** (`src/server/ai.ts`) is the only code that calls Gemini. It takes instructions, untrusted input and an answer format, and never throws. `src/server/ai-quota.ts` holds the shared limits a minute and each feature's daily share. Commentary and Ask will use both.
+- **The message is data.** It is sent as a JSON field in the user turn, apart from the instructions, and only the answer's `decision` field counts.
+- **The page** loads the last 50 messages each time its connection opens, never before, so nothing can fall between the two. It merges them with live ones by `id`.
+- **Balls don't wait for chat.** Saving a message makes PostgreSQL lock the match row's key. The ball takes `FOR NO KEY UPDATE`, which doesn't conflict with that.
 
 ## How the ball gets its database connection
 

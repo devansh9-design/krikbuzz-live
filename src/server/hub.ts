@@ -3,7 +3,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Ball, MatchId, OverResult } from '../shared/types.js';
+import type { Ball, ChatEvent, ChatMessage, MatchId, OverResult } from '../shared/types.js';
 import { isMatchId, wholeNumber } from './app.js';
 import { createLimit, type Limit } from './limit.js';
 import type { MatchStores } from './store.js';
@@ -17,6 +17,8 @@ const MAX_QUEUE = 1000;
 const MAX_CLIENT_MESSAGE_BYTES = 1024;
 /** A live client with this many messages still unsent is slow, so its balls are queued. */
 const MAX_UNSENT = 100;
+/** Beyond this, chat waiting for a client that hardly reads would only use up memory. */
+const MAX_UNSENT_BYTES = 4 * 1024 * 1024;
 const PING_MS = 25_000;
 const CLOSE_WAIT_MS = 2_000;
 
@@ -56,6 +58,8 @@ export interface Hub {
    * It has no seq, and a client that isn't live never gets it.
    */
   publishOver(matchId: MatchId, result: OverResult, lastSeq: number): void;
+  /** Sends a saved message to every open client of its match centre, live or still catching up. */
+  publishChat(message: ChatMessage): void;
   /** Closes every client with 1001. */
   close(): Promise<void>;
 }
@@ -242,6 +246,17 @@ export function createHub({
       for (const client of clients) {
         if (client.matchId !== matchId || !client.live || client.sent !== lastSeq) continue;
         if (isOpen(client)) transmit(client, text);
+      }
+    },
+
+    publishChat(message) {
+      const text = JSON.stringify({ type: 'chat', message } satisfies ChatEvent);
+      for (const { matchId, socket } of clients) {
+        if (matchId !== message.matchId || socket.readyState !== socket.OPEN) continue;
+        // The page then reconnects and loads the chat again, so it misses nothing.
+        if (socket.bufferedAmount > MAX_UNSENT_BYTES) socket.terminate();
+        // Not transmit(): chat must not count as unsent balls, which would hold up catching up.
+        else socket.send(text, () => undefined);
       }
     },
 

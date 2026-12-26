@@ -328,6 +328,44 @@ tbody th {
   font-weight: 700;
 }
 
+.messages {
+  max-height: 320px;
+  margin: 8px 0;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid #c5cec8;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.messages p {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.messages time {
+  color: #4a574f;
+  font-size: 0.875rem;
+}
+
+/* dir="auto" and isolation keep right-to-left text from disturbing the name and time. */
+.messages .text {
+  display: block;
+  unicode-bidi: isolate;
+}
+
+.chat-form {
+  margin: 8px 0;
+}
+
+.chat-form .error {
+  margin: 0;
+}
+
+.chat-form button[aria-disabled='true'] {
+  cursor: default;
+}
+
 :focus-visible {
   outline: 3px solid #1a5fb4;
   outline-offset: 2px;

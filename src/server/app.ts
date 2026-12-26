@@ -2,17 +2,19 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type {
-  AuthResponse, Ball, BallsResponse, ErrorResponse, LeaderboardResponse, MatchesResponse, MatchId, Prediction,
+  AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardResponse, MatchesResponse, MatchId, Prediction,
   PredictionsResponse, SimulateResponse, User,
 } from '../shared/types.js';
 import type { Accounts } from './accounts.js';
+import type { Chat } from './chat.js';
+import { createChatLimit } from './chat-limit.js';
 import { safeError } from './db.js';
 import { ApiError, invalid } from './errors.js';
 import { createLimit, type Limit } from './limit.js';
 import { createLoginLimit } from './login-limit.js';
 import type { Predictions } from './predictions.js';
 import type { MatchStore, MatchStores } from './store.js';
-import { loginRequest, predictionRequest, signupRequest, simulateRequest } from './validation.js';
+import { chatRequest, loginRequest, predictionRequest, signupRequest, simulateRequest } from './validation.js';
 import { visitorAddress } from './visitor-address.js';
 
 declare module 'fastify' {
@@ -26,10 +28,13 @@ export interface AppOptions {
   stores: MatchStores;
   accounts: Accounts;
   predictions: Predictions;
-  /** For match reads and `simulate`. The hub, accounts and predictions must share it. */
+  chat: Chat;
+  /** For match reads and `simulate`. The hub, accounts, predictions and chat must share it. */
   limit?: Limit;
   /** Called when an admin has started a match. */
   onStarted?(id: MatchId): void;
+  /** Called with each visible message once it is saved. */
+  onChat?(message: ChatMessage): void;
   /** On Render, the visitor's address comes from a header that its proxy sets. */
   onRender?: boolean;
   /** Folder of the built web app. Tests leave it out. */
@@ -62,7 +67,7 @@ function matchIdOf(request: FastifyRequest): MatchId {
 
 export function buildApp(options: AppOptions): FastifyInstance {
   const {
-    stores, accounts, predictions, limit = createLimit(), onStarted, onRender = false, webRoot, logStream,
+    stores, accounts, predictions, chat, limit = createLimit(), onStarted, onChat, onRender = false, webRoot, logStream,
   } = options;
   const app = Fastify({
     // Otherwise a request in progress during a stop keeps the server open for over a minute.
@@ -201,6 +206,39 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const matchId = matchIdOf(request);
     return { matchId, leaderboard: await predictions.leaderboard(matchId) };
   });
+
+  const chatLimit = createChatLimit();
+  app.post(
+    '/api/matches/:id/chat',
+    { onRequest: [requireLogin, requireMatch] },
+    async (request, reply): Promise<ChatMessage> => {
+      const { text } = chatRequest(request.body);
+      const attempt = chatLimit.start(request.user!.id);
+      if (!attempt.allowed) {
+        throw new ApiError(429, 'rate_limited', 'You are sending messages too fast.', {
+          'Retry-After': String(attempt.retryAfterSeconds),
+        });
+      }
+      // "close" also follows when the fan disconnects before the response is ready.
+      reply.raw.once('finish', attempt.sent);
+      reply.raw.once('close', attempt.sent);
+      try {
+        const saved = await chat.send(request.user!, matchIdOf(request), text);
+        if (saved === 'blocked') {
+          throw new ApiError(422, 'message_blocked', 'This message was blocked because it looks abusive.');
+        }
+        onChat?.(saved);
+        reply.code(201);
+        return saved;
+      } finally {
+        if (reply.raw.destroyed) attempt.sent();
+      }
+    },
+  );
+
+  app.get('/api/matches/:id/chat', async (request): Promise<ChatResponse> => ({
+    messages: await chat.list(matchIdOf(request)),
+  }));
 
   app.get<{ Querystring: { since?: unknown; limit?: unknown } }>(
     '/api/matches/:id/balls',

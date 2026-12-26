@@ -2,6 +2,8 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/server/app.js';
 import { openAccounts } from '../src/server/accounts.js';
+import { NO_AI } from '../src/server/ai.js';
+import { openChat } from '../src/server/chat.js';
 import { createLimit } from '../src/server/limit.js';
 import { openPredictions } from '../src/server/predictions.js';
 import { openStores, type MatchStore } from '../src/server/store.js';
@@ -22,6 +24,7 @@ beforeEach(async () => {
     stores,
     accounts: await openAccounts(pool, TEST_AUTH.jwtSecret),
     predictions: openPredictions(pool, createLimit()),
+    chat: openChat(pool, createLimit(), NO_AI),
     logStream: { write: (line) => logged.push(line) },
   });
 });

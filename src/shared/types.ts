@@ -141,6 +141,28 @@ export interface OverResult {
   bucket: Bucket;
 }
 
+export interface ChatMessage {
+  /** Increases with each message, so it gives their order. */
+  id: number;
+  matchId: MatchId;
+  userId: string;
+  userName: string;
+  /** Plain text, never HTML. */
+  text: string;
+  createdAt: string;
+}
+
+export interface ChatResponse {
+  /** The last 50, oldest first. */
+  messages: ChatMessage[];
+}
+
+/** Sent over the WebSocket. It has no seq. */
+export interface ChatEvent {
+  type: 'chat';
+  message: ChatMessage;
+}
+
 export interface ErrorResponse {
   error: { code: string; message: string };
 }

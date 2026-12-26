@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { oversAfter } from '../shared/rules.js';
 import type { Ball, Match } from '../shared/types.js';
 import { Account } from './Account.js';
+import { Chat } from './Chat.js';
+import { NO_CHAT, startChat, type ChatFeed } from './chat-feed.js';
 import { startFeed, type FeedState } from './feed.js';
 import { Predictions } from './Predictions.js';
 import { NO_RESULTS, startResults, type Results } from './results.js';
@@ -15,9 +17,12 @@ export function App() {
 
   const [results, setResults] = useState(NO_RESULTS);
   const loader = useRef<Results | null>(null);
+  const [chat, setChat] = useState(NO_CHAT);
+  const chatFeed = useRef<ChatFeed | null>(null);
 
   useEffect(() => {
     const { origin } = window.location;
+    chatFeed.current = startChat({ origin, matchId: 'demo', onChange: setChat });
     const feed = startFeed({
       origin,
       onChange: setState,
@@ -26,11 +31,15 @@ export function App() {
         else loader.current = startResults({ origin, matchId: 'demo', onChange: setResults });
       },
       onOverEnd: () => loader.current?.reloadSoon(),
+      onOpen: () => chatFeed.current?.reload(),
+      onChat: (message) => chatFeed.current?.add(message),
     });
     return () => {
       feed.stop();
       loader.current?.stop();
       loader.current = null;
+      chatFeed.current?.stop();
+      chatFeed.current = null;
     };
   }, []);
 
@@ -61,6 +70,7 @@ export function App() {
           onRefused={() => loader.current?.reload()}
         />
       )}
+      {view && <Chat chat={chat} matchId={view.match.id} onSent={(message) => chatFeed.current?.add(message)} />}
       {view?.match.lastResult && !view.latest?.result && (
         <p className="previous">Previous match: {view.match.lastResult}</p>
       )}

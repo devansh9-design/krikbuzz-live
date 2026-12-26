@@ -3,7 +3,7 @@
 
 import { addBall, newScoreboard, scoreFields, type Scoreboard } from '../shared/scoreboard.js';
 import { BALLS_PER_OVER } from '../shared/rules.js';
-import type { Ball, Match, OverResult } from '../shared/types.js';
+import type { Ball, ChatEvent, ChatMessage, Match, OverResult } from '../shared/types.js';
 import { getBallsAfter, getMatch, messageOf } from './api.js';
 
 export const RETRY_DELAYS_MS = [1000, 2000, 5000, 10_000];
@@ -35,6 +35,12 @@ export interface FeedOptions {
    * result, because a page that is still catching up is sent only the ball.
    */
   onOverEnd?(): void;
+  /**
+   * A connection has just opened, the first one included. Every chat message saved from now on
+   * will arrive in onChat, so the chat must be loaded after this, not before.
+   */
+  onOpen?(): void;
+  onChat?(message: ChatMessage): void;
   retryDelaysMs?: readonly number[];
 }
 
@@ -43,7 +49,7 @@ export interface Feed {
 }
 
 export function startFeed(options: FeedOptions): Feed {
-  const { origin, onChange, onConnected, onOverEnd, retryDelaysMs = RETRY_DELAYS_MS } = options;
+  const { origin, onChange, onConnected, onOverEnd, onOpen, onChat, retryDelaysMs = RETRY_DELAYS_MS } = options;
 
   let state: FeedState = { view: null, connection: null, error: null };
   let match: Match | null = null;
@@ -139,13 +145,15 @@ export function startFeed(options: FeedOptions): Feed {
       show({ connection: 'live' });
       if (wasLost) onConnected?.();
       wasLost = false;
+      onOpen?.();
     };
     current.onmessage = (event) => {
       if (socket !== current) return;
-      const message = JSON.parse(event.data as string) as Ball | OverResult;
+      const message = JSON.parse(event.data as string) as Ball | OverResult | ChatEvent;
       if (message.type === 'ball') receive(message);
-      // It has no seq, so it never affects which ball comes next.
+      // The others have no seq, so they never affect which ball comes next.
       else if (message.type === 'over_result') onOverEnd?.();
+      else if (message.type === 'chat') onChat?.(message.message);
     };
     // Also follows every failed attempt.
     current.onclose = () => {

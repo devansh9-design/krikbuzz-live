@@ -102,7 +102,7 @@ class Client {
 
   receive(ball, time) {
     if (ball.type === 'over_result') totals.overResults++;
-    // Only balls have a seq, so nothing else can count as one.
+    // Only balls have a seq, so nothing else, such as chat, can count as one.
     if (ball.type !== 'ball') return;
     const { seq } = ball;
     this.failures = 0;

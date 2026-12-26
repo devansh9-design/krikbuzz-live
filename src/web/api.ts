@@ -1,15 +1,30 @@
 import type { Bucket, OpenOver } from '../shared/predictions.js';
 import type {
-  AuthResponse, Ball, BallsResponse, ErrorResponse, LeaderboardEntry, LeaderboardResponse, Match,
+  AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardEntry, LeaderboardResponse, Match,
   MatchesResponse, Prediction, PredictionsResponse,
 } from '../shared/types.js';
 import { clearSession, getToken } from './session.js';
 
 /** Its message can be shown to the user. */
-class ApiError extends Error {}
+class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null = null,
+    readonly retryAfterSeconds: number | null = null,
+  ) {
+    super(message);
+  }
+}
 
 export const messageOf = (error: unknown): string =>
   error instanceof ApiError ? error.message : 'Something went wrong.';
+
+/** The server's error code (SPEC 3.3), or null if it gave none. */
+export const codeOf = (error: unknown): string | null => (error instanceof ApiError ? error.code : null);
+
+/** How long the server asks to wait after "rate_limited". */
+export const retryAfterOf = (error: unknown): number | null =>
+  error instanceof ApiError ? error.retryAfterSeconds : null;
 
 interface RequestOptions {
   /** Makes it a POST. */
@@ -43,7 +58,8 @@ async function request<T>(
   const body: unknown = await response.json().catch(() => null);
   if (response.ok && body !== null) return body as T;
   const error = (body as Partial<ErrorResponse> | null)?.error;
-  throw new ApiError(error?.message ?? 'The server had a problem.');
+  const retryAfter = Number(response.headers.get('Retry-After'));
+  throw new ApiError(error?.message ?? 'The server had a problem.', error?.code, retryAfter > 0 ? retryAfter : null);
 }
 
 export async function getMatch(origin: string): Promise<Match> {
@@ -71,4 +87,11 @@ export const getPredictions = (origin: string, id: string) =>
 
 export async function getLeaderboard(origin: string, id: string): Promise<LeaderboardEntry[]> {
   return (await request<LeaderboardResponse>(origin, `/api/matches/${id}/leaderboard`)).leaderboard;
+}
+
+export const sendChat = (origin: string, id: string, text: string) =>
+  request<ChatMessage>(origin, `/api/matches/${id}/chat`, { data: { text }, withLogin: true });
+
+export async function getChat(origin: string, id: string): Promise<ChatMessage[]> {
+  return (await request<ChatResponse>(origin, `/api/matches/${id}/chat`)).messages;
 }

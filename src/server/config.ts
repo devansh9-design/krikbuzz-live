@@ -1,4 +1,6 @@
 import { X509Certificate } from 'node:crypto';
+import type { AiLimits } from './ai-quota.js';
+import type { GeminiSettings } from './ai.js';
 import { emailProblem, normalEmail, passwordProblem } from './validation.js';
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
@@ -96,6 +98,34 @@ export function authSettings(env: NodeJS.ProcessEnv = process.env): AuthSettings
     (passwordProblem(adminPassword) && `ADMIN_PASSWORD is not valid: ${passwordProblem(adminPassword)}`);
   if (problem) throw new ConfigError(problem);
   return { jwtSecret, adminEmail, adminPassword };
+}
+
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+
+/**
+ * Null without a key: local rules then decide alone. The limits have no default, so that an
+ * estimate can't slip in. Its errors never repeat the key.
+ */
+export function aiSettings(env: NodeJS.ProcessEnv = process.env): (GeminiSettings & AiLimits) | null {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  // Anything else can't go in a header, and the error would then quote it.
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new ConfigError('GEMINI_API_KEY has a space or another character no key has.');
+  const variables = ['GEMINI_RPM', 'GEMINI_TPM', 'GEMINI_RPD'] as const;
+  const missing = variables.filter((variable) => !env[variable]);
+  if (missing.length > 0) {
+    throw new ConfigError(`${missing.join(', ')} must be set with GEMINI_API_KEY. See "Setup" in README.md.`);
+  }
+  const [rpm, tpm, rpd] = variables.map((variable) => {
+    const value = env[variable]!.trim();
+    if (!/^[1-9]\d{0,11}$/.test(value)) {
+      throw new ConfigError(`${variable} must be a whole number above 0, without commas.`);
+    }
+    return Number(value);
+  }) as [number, number, number];
+  const model = env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
+  if (!/^[\w.-]+$/.test(model)) throw new ConfigError(`GEMINI_MODEL is not a model name, such as ${DEFAULT_MODEL}.`);
+  return { apiKey, model, rpm, tpm, rpd };
 }
 
 /** Tests delete everything in this database, so it must be clearly marked and separate. */

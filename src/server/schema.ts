@@ -120,4 +120,20 @@ CREATE INDEX predictions_over ON predictions (match_id, cycle_no, innings, over_
 ALTER TABLE predictions ENABLE ROW LEVEL SECURITY;
 `;
 
-export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS, PREDICTIONS];
+// Blocked messages are kept, but no endpoint returns them.
+const CHAT = `
+CREATE TABLE chat_messages (
+  id           bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  match_id     text        NOT NULL REFERENCES matches (id),
+  user_id      uuid        NOT NULL REFERENCES users (id),
+  text         text        NOT NULL CHECK (char_length(text) BETWEEN 1 AND 300),
+  status       text        NOT NULL CHECK (status IN ('pending', 'visible', 'blocked')),
+  moderated_by text        CHECK (moderated_by IN ('ai', 'local')),
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  CHECK ((status = 'pending') = (moderated_by IS NULL))
+);
+CREATE INDEX chat_messages_history ON chat_messages (match_id, id);
+ALTER TABLE chat_messages ENABLE ROW LEVEL SECURITY;
+`;
+
+export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS, PREDICTIONS, CHAT];

@@ -1,6 +1,6 @@
 import { rootCertificates } from 'node:tls';
 import { expect, it } from 'vitest';
-import { authSettings, ballInterval, databaseSettings, testDatabaseUrl } from '../src/server/config.js';
+import { aiSettings, authSettings, ballInterval, databaseSettings, testDatabaseUrl } from '../src/server/config.js';
 
 const main = 'postgresql://user:hunter2@localhost:5432/krikbuzz_dev';
 const test = 'postgresql://user:hunter2@localhost:5432/krikbuzz_test';
@@ -87,4 +87,28 @@ it.each([
   }
   expect(message).toContain(variable);
   expect(message.toLowerCase()).not.toContain('hunt');
+});
+
+const ai = { GEMINI_API_KEY: 'hunter2', GEMINI_RPM: '15', GEMINI_TPM: '250000', GEMINI_RPD: '500' };
+
+it('reads the Gemini settings, and needs none without a key', () => {
+  expect(aiSettings({})).toBeNull();
+  expect(aiSettings({ ...ai, GEMINI_API_KEY: '' })).toBeNull();
+  expect(aiSettings(ai)).toEqual({ apiKey: 'hunter2', model: 'gemini-3.5-flash-lite', rpm: 15, tpm: 250_000, rpd: 500 });
+  expect(aiSettings({ ...ai, GEMINI_MODEL: 'other-model' })?.model).toBe('other-model');
+});
+
+it.each([
+  ['GEMINI_RPM', undefined], ['GEMINI_TPM', ''], ['GEMINI_RPD', undefined],
+  ['GEMINI_RPM', '0'], ['GEMINI_TPM', '250,000'], ['GEMINI_RPD', '-1'],
+  ['GEMINI_MODEL', '../hunter2'], ['GEMINI_API_KEY', 'hunter2 hunter2'], ['GEMINI_API_KEY', 'hunter2\nx'],
+])('refuses %s=%s with a key, naming it without repeating it', (variable, value) => {
+  let message = '';
+  try {
+    aiSettings({ ...ai, [variable]: value });
+  } catch (error) {
+    message = (error as Error).message;
+  }
+  expect(message).toContain(variable);
+  expect(message).not.toContain('hunter2');
 });

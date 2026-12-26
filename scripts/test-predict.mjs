@@ -83,7 +83,11 @@ function watch() {
   const url = new URL('/ws?matchId=demo', base);
   url.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(url);
-  socket.on('message', (data) => messages.push(JSON.parse(String(data))));
+  socket.on('message', (data) => {
+    const message = JSON.parse(String(data));
+    // Chat can arrive between a ball and its over_result.
+    if (message.type !== 'chat') messages.push(message);
+  });
   socket.on('error', () => undefined);
   return socket;
 }

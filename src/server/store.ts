@@ -213,11 +213,14 @@ interface MatchRow {
   target: number | null;
 }
 
-/** Whoever holds this lock is the only one who can bowl. */
+/**
+ * Whoever holds this lock is the only one who can bowl. NO KEY, because saving a chat message
+ * makes PostgreSQL lock the match's key, and neither should wait for the other.
+ */
 async function lockMatch(client: pg.PoolClient, id: MatchId): Promise<MatchRow> {
   const { rows } = await client.query(
     `SELECT status, cycle_no, last_seq, innings, over_no, score, wickets, legal_balls, target
-     FROM matches WHERE id = $1 FOR UPDATE`,
+     FROM matches WHERE id = $1 FOR NO KEY UPDATE`,
     [id],
   );
   const row = rows[0];
