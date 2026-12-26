@@ -34,7 +34,7 @@ try {
   console.log(`Krikbuzz Live is running at http://${host}:${server.port}`);
   console.log(gemini
     ? `Chat is checked and commentary is written by ${gemini.model}, up to ${commentary.maxBatch} balls in a request.`
-    : 'No GEMINI_API_KEY: chat is checked by the local rules only, and commentary has only automatic lines.');
+    : 'No GEMINI_API_KEY: chat is checked by the local rules only, commentary has only automatic lines, and Ask uses keywords.');
 
   let stopping = false;
   const stop = async () => {

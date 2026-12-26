@@ -4,6 +4,7 @@ import type { MatchId } from '../shared/types.js';
 import { openAccounts } from './accounts.js';
 import { createAiQuota, type AiLimits } from './ai-quota.js';
 import { createAi, NO_AI, type GeminiSettings } from './ai.js';
+import { openAsk } from './ask.js';
 import { buildApp, type AppOptions } from './app.js';
 import { countAiMessagesToday, openChat } from './chat.js';
 import { openCommentaryStore } from './commentary-store.js';
@@ -22,7 +23,7 @@ export interface ServerOptions
     Pick<TimerOptions, 'onTiming' | 'idleCheckMs'> {
   pool: pg.Pool;
   auth: AuthSettings;
-  /** Without it, local rules alone check the chat. Tests set baseUrl to their own server. */
+  /** Without it, local rules alone check the chat, and keywords alone answer questions. Tests set baseUrl to their own server. */
   gemini?: (GeminiSettings & AiLimits & { baseUrl?: string }) | null;
   /** Without it, no ball gets a line. Tests may shorten its waits. */
   commentary?: CommentarySettings & { times?: Partial<WorkerTimes> };
@@ -60,6 +61,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     accounts,
     predictions,
     chat: openChat(pool, limit, ai),
+    ask: openAsk({ pool, limit, ai, rpd: gemini?.rpd ?? 0, onError: (error, message) => app.log.error({ err: error }, message) }),
     limit,
     onStarted: (id) => timers[id]?.wake(),
     onChat: (message) => hub.publishChat(message),

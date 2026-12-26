@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, moderated chat, AI commentary, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -71,7 +71,7 @@ The row lock means two servers can't both write the same ball. Saving a predicti
 3. The message is saved once, with the decision. Only then does it take a database connection, so waiting for Gemini never holds one.
 4. If it is visible, the hub sends it to every open client. It has no `seq`, and isn't counted among a client's unsent balls.
 
-- **The AI module** (`src/server/ai.ts`) is the only code that calls Gemini. It takes instructions, untrusted input and an answer format, and never throws. `src/server/ai-quota.ts` holds the shared limits a minute and each feature's daily share. Commentary uses both, and Ask will.
+- **The AI module** (`src/server/ai.ts`) is the only code that calls Gemini. It takes instructions, untrusted input and an answer format, and never throws. `src/server/ai-quota.ts` holds the shared limits a minute and each feature's daily share. Commentary and Ask use both.
 - **Commentary lines** are asked for in `src/server/commentary.ts`, many balls at a time, and matched to balls by label only. `src/server/commentary-check.ts` checks each against its own ball. The worker is described below.
 - **The message is data.** It is sent as a JSON field in the user turn, apart from the instructions, and only the answer's `decision` field counts.
 - **The page** loads the last 50 messages each time its connection opens, never before, so nothing can fall between the two. It merges them with live ones by `id`.
@@ -91,6 +91,17 @@ The row lock means two servers can't both write the same ball. Saving a predicti
 - **Failures:** after a timeout or an unusable answer, the next batch has half as many balls. The pause between tries doubles, from 15 s up to 30 minutes, for both loops together.
 - **Fallbacks** come from a third loop, which works without a key (`src/server/commentary-fallback.ts`).
 - **The page** (`src/web/commentary-feed.ts`) puts each line on the ball with that `seq`. After a reconnect, and for lines missing for 55 s, it reads the last 30 balls again, at most once a minute. `src/web/Commentary.tsx` shows them in a scrolling list, and keeps the ball being read in place when balls or lines are added.
+
+## How a question gets its answer
+
+1. The server checks the login, the match, the question and the fan's limit, then reads the current match's teams.
+2. It counts the request in `ai_usage`, then asks Gemini to pick a query, for at most 4 s (`src/server/ask.ts`). No database connection is held meanwhile. If there is no usable reply, keywords pick instead, or refuse.
+3. It reads the match and its balls in one statement, so the score and the balls belong together even if a new match has just begun.
+4. `src/server/ask-words.ts` checks the pick against the question's own words. A player, over or innings that the fan didn't name isn't accepted.
+5. `src/server/ask-facts.ts` counts from the balls and fills in a template.
+
+- **The cost:** each question reads up to about 250 balls. Counting in SQL would send less data, but the rules would then be written twice.
+- **The page** (`src/web/Ask.tsx`) loads the one ball at `asOfSeq` to show the over at which the answer was correct.
 
 ## How the ball gets its database connection
 
@@ -119,7 +130,7 @@ Balls carry no score, so the page works it out from the current match's balls. T
 ## How invented statistics are prevented
 
 - **Commentary:** Gemini receives only the stored facts of each ball. A line containing a number, player or event that doesn't match its ball is rejected.
-- **Ask the match:** Gemini only chooses which of a fixed list of queries to run. The number comes from the database and the sentence from a template. Anything else is refused.
+- **Ask the match:** Gemini only chooses which of a fixed list of queries to run. The number comes from the database and the sentence from a template. Anything else is refused, and so is a pick that doesn't fit the question's own words.
 - **Fallbacks:** lines and answers that didn't come from AI are marked `fallback` and never shown as AI.
 
 ## Data model

@@ -174,6 +174,16 @@ export interface CommentaryEvent {
   commentarySource: 'ai' | 'fallback';
 }
 
+export interface AskResponse {
+  answer: string;
+  /** Who worked out what was asked. The numbers always come from the stored balls. */
+  answerSource: 'ai' | 'fallback';
+  /** The question can't be answered, and `answer` says why. */
+  refused: boolean;
+  /** The last ball the answer includes; 0 before the first. */
+  asOfSeq: number;
+}
+
 export interface ErrorResponse {
   error: { code: string; message: string };
 }

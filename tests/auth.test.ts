@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openAccounts, type Accounts } from '../src/server/accounts.js';
 import { buildApp } from '../src/server/app.js';
 import { NO_AI } from '../src/server/ai.js';
+import type { Ask } from '../src/server/ask.js';
 import { openChat } from '../src/server/chat.js';
 import { createLimit } from '../src/server/limit.js';
 import { openPredictions, type Predictions } from '../src/server/predictions.js';
@@ -32,7 +33,7 @@ beforeEach(async () => {
   await pool.query('DELETE FROM users');
   logged = [];
   // A new app has an empty login limit.
-  app = buildApp({ stores, accounts, predictions, chat, logStream: { write: (line) => logged.push(line) } });
+  app = buildApp({ stores, accounts, predictions, chat, ask: {} as Ask, logStream: { write: (line) => logged.push(line) } });
 });
 afterAll(() => pool.end());
 
@@ -255,7 +256,7 @@ describe('login limit', () => {
     for (let n = 0; n < 10; n++) expect((await login(wrong, forged(n))).statusCode).toBe(401);
     expect((await login(wrong, forged(10))).statusCode).toBe(429);
 
-    app = buildApp({ stores, accounts, predictions, chat, onRender: true });
+    app = buildApp({ stores, accounts, predictions, chat, ask: {} as Ask, onRender: true });
     const via = (n: number, visitor: string) => ({
       headers: { 'x-forwarded-for': `203.0.113.${n}, ${visitor}`, 'cf-connecting-ip': visitor },
     });
@@ -265,7 +266,7 @@ describe('login limit', () => {
   });
 
   it('counts a whole IPv6 /64 as one address', async () => {
-    app = buildApp({ stores, accounts, predictions, chat, onRender: true });
+    app = buildApp({ stores, accounts, predictions, chat, ask: {} as Ask, onRender: true });
     const from = (address: string) => ({ headers: { 'cf-connecting-ip': address } });
     for (let n = 0; n < 10; n++) await login(wrong, from(`2001:db8:0:7:${n}::1`));
     expect((await login(wrong, from('2001:0db8::7:ffff:0:0:9'))).statusCode).toBe(429);

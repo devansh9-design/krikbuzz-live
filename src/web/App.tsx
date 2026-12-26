@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { oversAfter } from '../shared/rules.js';
 import type { Ball, Match } from '../shared/types.js';
 import { Account } from './Account.js';
+import { Ask } from './Ask.js';
 import { Chat } from './Chat.js';
 import { Commentary } from './Commentary.js';
 import { startCommentary, type CommentaryFeed } from './commentary-feed.js';
@@ -86,6 +87,7 @@ export function App() {
           onRefused={() => loader.current?.reload()}
         />
       )}
+      {view && <Ask matchId={view.match.id} />}
       {view && <Chat chat={chat} matchId={view.match.id} onSent={(message) => chatFeed.current?.add(message)} />}
       {view?.match.lastResult && !view.latest?.result && (
         <p className="previous">Previous match: {view.match.lastResult}</p>

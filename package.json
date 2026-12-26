@@ -13,7 +13,9 @@
     "test:chat": "node scripts/test-chat.mjs",
     "test:moderation": "node --env-file-if-exists=.env scripts/test-moderation.mjs",
     "test:commentary": "node scripts/test-commentary.mjs",
-    "trial:commentary": "node --env-file-if-exists=.env scripts/trial-commentary.mjs"
+    "test:ask": "node scripts/test-ask.mjs",
+    "trial:commentary": "node --env-file-if-exists=.env scripts/trial-commentary.mjs",
+    "trial:ask": "node --env-file-if-exists=.env scripts/trial-ask.mjs"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

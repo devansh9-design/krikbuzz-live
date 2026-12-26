@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { chatLength, cleanChatText, isBlank, MAX_CHAT_LENGTH } from '../shared/chat.js';
 import type { ChatMessage } from '../shared/types.js';
+import { AiNotice } from './AiNotice.js';
 import { codeOf, messageOf, retryAfterOf, sendChat } from './api.js';
 import type { ChatState } from './chat-feed.js';
 import { getSession, subscribe } from './session.js';
@@ -24,10 +25,7 @@ export function Chat({ chat: { messages, error }, matchId, onSent }: {
       ) : (
         <p>Log in to chat</p>
       )}
-      <p id="chat-notice" className="muted">
-        Don’t share personal details. Messages are checked by Google’s AI, may be read by people and
-        may be used to improve Google’s products.
-      </p>
+      <AiNotice id="chat-notice" what="Messages" />
     </section>
   );
 }

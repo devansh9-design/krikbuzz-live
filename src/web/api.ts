@@ -1,6 +1,6 @@
 import type { Bucket, OpenOver } from '../shared/predictions.js';
 import type {
-  AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardEntry, LeaderboardResponse, Match,
+  AskResponse, AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardEntry, LeaderboardResponse, Match,
   MatchesResponse, Prediction, PredictionsResponse,
 } from '../shared/types.js';
 import { clearSession, getToken } from './session.js';
@@ -97,3 +97,6 @@ export const sendChat = (origin: string, id: string, text: string) =>
 export async function getChat(origin: string, id: string): Promise<ChatMessage[]> {
   return (await request<ChatResponse>(origin, `/api/matches/${id}/chat`)).messages;
 }
+
+export const askMatch = (origin: string, id: string, question: string) =>
+  request<AskResponse>(origin, `/api/matches/${id}/ask`, { data: { question }, withLogin: true });

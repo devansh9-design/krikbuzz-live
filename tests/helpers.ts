@@ -8,6 +8,7 @@ import type { Accounts } from '../src/server/accounts.js';
 import { createToken } from '../src/server/tokens.js';
 import { createHub, type HubOptions } from '../src/server/hub.js';
 import { startServer, type ServerOptions } from '../src/server/server.js';
+import type { Ask } from '../src/server/ask.js';
 import type { Chat } from '../src/server/chat.js';
 import type { Predictions } from '../src/server/predictions.js';
 import type { MatchStore } from '../src/server/store.js';
@@ -136,7 +137,7 @@ export async function startHub(store: MatchStore, options: Partial<HubOptions> =
   const stores = { demo: store, sandbox: store };
   // These tests don't log in, predict or chat.
   const app = buildApp({
-    stores, accounts: {} as Accounts, predictions: {} as Predictions, chat: {} as Chat,
+    stores, accounts: {} as Accounts, predictions: {} as Predictions, chat: {} as Chat, ask: {} as Ask,
   });
   const errors: unknown[] = [];
   const hub = createHub({ stores, onError: (error) => errors.push(error), ...options });

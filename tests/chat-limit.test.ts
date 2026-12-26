@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { createChatLimit, type ChatAttempt } from '../src/server/chat-limit.js';
+import { createChatLimit, type FanAttempt } from '../src/server/chat-limit.js';
 
-const sent = (attempt: ChatAttempt) => {
+const sent = (attempt: FanAttempt) => {
   if (!attempt.allowed) throw new Error('refused');
   attempt.sent();
 };

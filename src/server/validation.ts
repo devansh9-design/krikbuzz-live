@@ -103,6 +103,15 @@ export function chatRequest(body: unknown): { text: string } {
   return { text };
 }
 
+/** Up to 300 characters, like a chat message. */
+export function askRequest(body: unknown): { question: string } {
+  const question = cleanChatText(textOf(fieldsOf(body), 'question'));
+  if (!isSendable(question) || CONTROL_EXCEPT_SPACES.test(question)) {
+    throw invalid(`A question must have 1 to ${MAX_CHAT_LENGTH} characters.`);
+  }
+  return { question };
+}
+
 export interface SimulateRequest {
   /** Undefined: the server picks a random one. */
   seed: string | undefined;

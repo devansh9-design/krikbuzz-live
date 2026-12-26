@@ -2,19 +2,20 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type {
-  AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardResponse, MatchesResponse, MatchId, Prediction,
+  AskResponse, AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardResponse, MatchesResponse, MatchId, Prediction,
   PredictionsResponse, SimulateResponse, User,
 } from '../shared/types.js';
 import type { Accounts } from './accounts.js';
+import type { Ask } from './ask.js';
 import type { Chat } from './chat.js';
-import { createChatLimit } from './chat-limit.js';
+import { ASK, createChatLimit, createFanLimit } from './chat-limit.js';
 import { safeError } from './db.js';
 import { ApiError, invalid } from './errors.js';
 import { createLimit, type Limit } from './limit.js';
 import { createLoginLimit } from './login-limit.js';
 import type { Predictions } from './predictions.js';
 import type { MatchStore, MatchStores } from './store.js';
-import { chatRequest, loginRequest, predictionRequest, signupRequest, simulateRequest } from './validation.js';
+import { askRequest, chatRequest, loginRequest, predictionRequest, signupRequest, simulateRequest } from './validation.js';
 import { visitorAddress } from './visitor-address.js';
 
 declare module 'fastify' {
@@ -29,7 +30,8 @@ export interface AppOptions {
   accounts: Accounts;
   predictions: Predictions;
   chat: Chat;
-  /** For match reads and `simulate`. The hub, accounts, predictions and chat must share it. */
+  ask: Ask;
+  /** For match reads and `simulate`. The hub, accounts, predictions, chat and ask must share it. */
   limit?: Limit;
   /** Called when an admin has started a match. */
   onStarted?(id: MatchId): void;
@@ -67,7 +69,7 @@ function matchIdOf(request: FastifyRequest): MatchId {
 
 export function buildApp(options: AppOptions): FastifyInstance {
   const {
-    stores, accounts, predictions, chat, limit = createLimit(), onStarted, onChat, onRender = false, webRoot, logStream,
+    stores, accounts, predictions, chat, ask, limit = createLimit(), onStarted, onChat, onRender = false, webRoot, logStream,
   } = options;
   const app = Fastify({
     // Otherwise a request in progress during a stop keeps the server open for over a minute.
@@ -239,6 +241,24 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.get('/api/matches/:id/chat', async (request): Promise<ChatResponse> => ({
     messages: await chat.list(matchIdOf(request)),
   }));
+
+  const askLimit = createFanLimit(ASK);
+  app.post(
+    '/api/matches/:id/ask',
+    { onRequest: [requireLogin, requireMatch] },
+    async (request): Promise<AskResponse> => {
+      const { question } = askRequest(request.body);
+      const attempt = askLimit.start(request.user!.id);
+      if (!attempt.allowed) {
+        throw new ApiError(429, 'rate_limited', 'You are asking too fast.', {
+          'Retry-After': String(attempt.retryAfterSeconds),
+        });
+      }
+      // The minute runs from the question's arrival, however long the answer takes.
+      attempt.sent();
+      return ask(matchIdOf(request), question);
+    },
+  );
 
   app.get<{ Querystring: { since?: unknown; limit?: unknown } }>(
     '/api/matches/:id/balls',

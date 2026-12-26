@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/server/app.js';
 import { openAccounts } from '../src/server/accounts.js';
 import { NO_AI } from '../src/server/ai.js';
+import type { Ask } from '../src/server/ask.js';
 import { openChat } from '../src/server/chat.js';
 import { createLimit } from '../src/server/limit.js';
 import { openPredictions } from '../src/server/predictions.js';
@@ -25,6 +26,7 @@ beforeEach(async () => {
     accounts: await openAccounts(pool, TEST_AUTH.jwtSecret),
     predictions: openPredictions(pool, createLimit()),
     chat: openChat(pool, createLimit(), NO_AI),
+    ask: {} as Ask,
     logStream: { write: (line) => logged.push(line) },
   });
 });

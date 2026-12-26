@@ -1,9 +1,12 @@
 // Keeps requests to Gemini within the free quota (SPEC 3.11, "Sharing the free quota" and
 // "Tracking"). Kept in memory: a restart counts today's requests again from the database.
 
-/** Of GEMINI_RPD. Ask adds its share here when it is built. */
-const DAILY_SHARE = { chat: 0.35, commentary: 0.5 } as const;
+/** Of GEMINI_RPD. */
+const DAILY_SHARE = { chat: 0.35, commentary: 0.5, ask: 0.15 } as const;
 export type AiFeature = keyof typeof DAILY_SHARE;
+
+/** The most requests a feature may make in a day. */
+export const dailyLimit = (feature: AiFeature, rpd: number): number => Math.floor(rpd * DAILY_SHARE[feature]);
 
 export interface AiLimits {
   /** Requests a minute, for all features together. */
@@ -66,7 +69,7 @@ export function createAiQuota(
       if (finishedDay === today) return 'day_limit';
       if (now() < waitUntil) return 'told_to_wait';
       const usedByFeature = used[feature] ?? 0;
-      if (usedByFeature >= Math.floor(rpd * DAILY_SHARE[feature])) return 'day_limit';
+      if (usedByFeature >= dailyLimit(feature, rpd)) return 'day_limit';
       recent = recent.filter(({ at }) => at > now() - MINUTE_MS);
       const tokens = recent.reduce((sum, each) => sum + each.tokens, 0);
       const share = MINUTE_SHARE[feature] ?? 1;

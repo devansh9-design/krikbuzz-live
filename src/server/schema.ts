@@ -149,4 +149,14 @@ CREATE TABLE ai_usage (
 ALTER TABLE ai_usage ENABLE ROW LEVEL SECURITY;
 `;
 
-export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS, PREDICTIONS, CHAT, AI_USAGE];
+// "Ask the match" is counted here too. What the old server writes still fits.
+const ASK_USAGE = `
+ALTER TABLE ai_usage
+  DROP CONSTRAINT ai_usage_feature_check,
+  DROP CONSTRAINT ai_usage_part_check,
+  ADD CONSTRAINT ai_usage_feature_part_check CHECK (
+    (feature = 'commentary' AND part IN ('retry', 'scheduled', 'watched')) OR (feature = 'ask' AND part = 'question')
+  );
+`;
+
+export const MIGRATIONS = [TABLES, BLOCK_SUPABASE_API, USERS, PREDICTIONS, CHAT, AI_USAGE, ASK_USAGE];

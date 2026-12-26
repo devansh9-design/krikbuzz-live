@@ -358,7 +358,7 @@ tbody th {
   font-variant-numeric: tabular-nums;
 }
 
-.commentary .source {
+.source {
   padding: 1px 6px;
   border: 1px solid #6b776f;
   border-radius: 4px;
@@ -393,16 +393,39 @@ tbody th {
   unicode-bidi: isolate;
 }
 
-.chat-form {
+.chat-form,
+.ask-form {
   margin: 8px 0;
 }
 
-.chat-form .error {
+.chat-form .error,
+.ask-form .error {
   margin: 0;
 }
 
-.chat-form button[aria-disabled='true'] {
+.chat-form button[aria-disabled='true'],
+.ask-form button[aria-disabled='true'] {
   cursor: default;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button.example {
+  padding: 8px 12px;
+  background: #fff;
+  color: #12613a;
+}
+
+.answer {
+  padding: 8px;
+  overflow-wrap: anywhere;
+  border: 1px solid #c5cec8;
+  border-radius: 4px;
+  background: #fff;
 }
 
 :focus-visible {

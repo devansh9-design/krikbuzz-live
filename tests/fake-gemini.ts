@@ -9,7 +9,7 @@ export interface GeminiRequest {
   headers: http.IncomingHttpHeaders;
   /** Exactly as received. */
   raw: string;
-  /** The chat message inside it, or else the whole input. */
+  /** The chat message or question inside it, or else the whole input. */
   message: string;
 }
 
@@ -63,7 +63,8 @@ export async function startFakeGemini() {
   const server = http.createServer(async (request, response) => {
     const raw = await text(request);
     const input: string = JSON.parse(raw).contents[0].parts[0].text;
-    const message: string = input.startsWith('{') ? JSON.parse(input).message : input;
+    const fields = input.startsWith('{') ? JSON.parse(input) : {};
+    const message: string = fields.message ?? fields.question ?? input;
     requests.push({ url: request.url!, headers: request.headers, raw, message });
     const { status = 200, headers = {}, body = {}, delayMs = 0 } = fake.respond(message);
     setTimeout(() => {

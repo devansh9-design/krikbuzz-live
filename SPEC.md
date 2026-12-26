@@ -508,7 +508,18 @@ With batches of 500 and a reserve of 50, that is up to 25,000 balls a day. A 12-
 
 `answerSource` is `ai` when Gemini interpreted the question and `fallback` when keyword matching did. A fallback answer is accurate, but it is not an AI feature and isn't described as one.
 
-**Per-fan limit [E].** Ask allows 10 questions a minute.
+**Per-fan limit [E].** Ask allows 10 questions a minute, counted from each question's arrival, then 429. Invalid questions don't count.
+
+**Details, built on 26 Dec [E]**
+
+- Gemini gets the question, with emails and phone numbers removed, and this match's team and player names. It returns a query from the list or `none`, plus a player, over or innings if named. The server waits at most 4 s.
+- The server refuses the choice if the question has a prediction, an opinion, another match or the required run rate; if the player isn't in this match, wasn't named or is one of several; or if the over wasn't named by number or bowled. Names may have small spelling mistakes, but must be in Latin letters. "The last over" is refused, because it has no number.
+- Without an innings, score, run rate and over runs are about the current one, and the rest about the whole match. A team's name means the innings in which it bats, or bowls for best bowler. Every answer says which innings it is about.
+- Top scorer is most runs. Best bowler is most wickets, then fewest runs. Everyone level on that is named.
+- A fact that doesn't exist yet, such as a target in the first innings, is a refusal: `refused` is true, still with status 200. Before the first ball, the score is 0/0 and the run rate 0.00.
+- Keyword matching answers only if it knows every word of the question and exactly one query fits. `asOfSeq` is the match centre's last ball when the answer was read.
+- Each request is counted in `ai_usage` before it is sent. If it can't be counted, keywords are used. Questions are never stored or logged.
+- The page shows the same Google AI notice as chat.
 
 ### 3.12 Security and interface
 
@@ -635,8 +646,8 @@ erDiagram
 | Column | Type | Rule |
 |---|---|---|
 | day | date | The day in Pacific time, when Google's quota starts again |
-| feature | text | `commentary` |
-| part | text | `retry`, `scheduled` or `watched` |
+| feature | text | `commentary` or `ask` |
+| part | text | `retry`, `scheduled` or `watched` for commentary; `question` for Ask |
 | requests | integer | Sent that day |
 
 **Primary key:** (day, feature, part). Chat is still counted from `chat_messages`.

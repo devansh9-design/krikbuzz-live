@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled. Watching never needs a login. Everything else in the description above is planned.
+**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. Watching never needs a login. Everything else in the description above is planned.
 
 **Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute.
 
@@ -25,7 +25,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026 |
-| M6 AI commentary and Ask the match | In progress. On the live link on 26 Dec 2026, all 335 balls judged got an AI line, but only 83.0% within 40 s, so [the 95% target was missed](#commentary-on-the-live-link). Ask the match isn't built |
+| M6 AI commentary and Ask the match | In progress. On the live link on 26 Dec 2026, all 335 balls judged got an AI line, but only 83.0% within 40 s, so [the 95% target was missed](#commentary-on-the-live-link). [Ask the match](#how-ask-the-match-works) works locally, and hasn't been tested on the live link |
 | M7 Mobile interface and accessibility | Not started |
 | Bonus: offline scorecard | Not started |
 | G1 Redis scaling, G2 innings summary | Not planned |
@@ -100,7 +100,19 @@ To check commentary, after `npm run build`. It watches the live match, by defaul
 npm run test:commentary -- http://localhost:3000 5
 ```
 
-These scripts leave their accounts in the database, with addresses such as `check-…@example.com`, `load-…@example.com`, `predict-…@example.com` and `chat-…@example.com`. Accounts that predicted stay on the leaderboard, as `Load 1` or `Predict check`.
+To check Ask the match. A new fan asks 6 questions about the live match, and each answer's numbers are compared with a separate count of the balls. It takes a few seconds:
+
+```powershell
+npm run test:ask -- http://localhost:3000
+```
+
+To check how well the real Gemini understands questions, after `npm run build`. It sends the 30 questions in `scripts/ask-questions.json`, stays within `GEMINI_RPM`, and prints each chosen query, its time and any mistake. It uses at least 30 of the day's requests, which a running server doesn't know about:
+
+```powershell
+npm run trial:ask
+```
+
+These scripts leave their accounts in the database, with addresses such as `check-…@example.com`, `load-…@example.com`, `predict-…@example.com`, `chat-…@example.com` and `ask-…@example.com`. Accounts that predicted stay on the leaderboard, as `Load 1` or `Predict check`.
 
 ### Environment variables
 
@@ -114,7 +126,7 @@ These scripts leave their accounts in the database, with addresses such as `chec
 | `LOG_BALL_TIMING` | Optional | `1` logs one line for each ball with the milliseconds spent on each step: starting `late`, getting a connection (`connect`), `begin`, `lock`, `write`, `commit`, `broadcast`, and `flush` (until the network has taken it for every client) |
 | `JWT_SECRET` | Required | Signs login tokens. At least 32 characters. Changing it logs everyone out |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Required | The admin account, created at startup. A changed password replaces the old one at the next start. If a fan already has that email, nothing changes and an error is logged |
-| `GEMINI_API_KEY` | For AI | From a Google project with **no billing account**. Without it, chat is checked by the local rules alone, and commentary has only automatic lines |
+| `GEMINI_API_KEY` | For AI | From a Google project with **no billing account**. Without it, chat is checked by the local rules alone, commentary has only automatic lines, and Ask uses keywords |
 | `GEMINI_RPM`, `GEMINI_TPM`, `GEMINI_RPD` | With the key | Your limits for requests a minute, input tokens a minute and requests a day, from the Rate limit page in Google AI Studio. With a key, the server refuses to start without them |
 | `GEMINI_MODEL` | Optional | Default `gemini-3.5-flash-lite` |
 | `COMMENTARY_MAX_BATCH` | With the key | Most balls in one commentary request. Use 500, from the [trial](#commentary-batch-size-trial). With a key, the server refuses to start without it |
@@ -135,6 +147,7 @@ These scripts leave their accounts in the database, with addresses such as `chec
 | `GET /api/matches/:id/leaderboard` | Every fan with a scored prediction, across all matches |
 | `POST /api/matches/:id/chat` `{text}` | Login needed. 201 with the message, 422 `message_blocked` for abuse, or 429 with `Retry-After` after 5 messages. Text has 1 to 300 characters |
 | `GET /api/matches/:id/chat` | The last 50 visible messages, oldest first |
+| `POST /api/matches/:id/ask` `{question}` | Login needed. 200 `{ answer, answerSource, refused, asOfSeq }`, also for a refusal, or 429 with `Retry-After` after 10 questions in a minute. A question has 1 to 300 characters |
 | `GET /api/matches` | `demo`, then `sandbox` |
 | `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them |
 | `/ws?matchId=:id&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
@@ -192,6 +205,17 @@ SELECT * FROM ai_usage ORDER BY day DESC, part;
 ```
 
 A server on your computer with the same key uses the same Google quota as the live one, but each counts only its own requests. Leave `GEMINI_API_KEY` empty locally unless you need it.
+
+## How Ask the match works
+
+1. Gemini gets the question, with emails and phone numbers replaced, and the names of the current match's teams and players. Within 4 s it picks one of 8 queries, or none: score, run rate, target, top scorer, best bowler, last wicket, a player's figures, or the runs in an over.
+2. The server checks that pick against the question's own words, counts the answer from the stored balls, and writes it with a template. Gemini never supplies a number or a sentence.
+3. If Gemini is late, fails or has no quota left, keywords pick the query. They answer only if they know every word of the question. The page then shows "Automatic" instead of "AI understood".
+4. Anything else is refused, with examples of what can be asked.
+
+Ask may use 15% of `GEMINI_RPD`: 75 questions a day with 500. After that, keywords alone answer until midnight Pacific time. Questions are never stored or logged.
+
+**With the real `gemini-3.5-flash-lite`,** from a home computer on 26 Dec 2026, `trial:ask` got 29 of 30 questions as wanted, and none answered the wrong thing. The other got HTTP 503 twice, so keywords would have been used. Replies took 0.9 s (median) and 3.0 s at most. An earlier run, stopped after 15 questions, wrongly refused "What was the score in the first innings?", so the instructions were reworded. `test:ask` passed on a local server. **Neither has been run against the live link.**
 
 ## Commentary on the live link
 
@@ -386,6 +410,7 @@ In this build:
 - In the same way, a commentary line reaches live only the clients of the server that saved it. A page gets it when it next reloads those balls.
 - The Commentary list has the last 30 balls, which is 75 s of play. A line that takes longer, such as one rejected twice, arrives after its ball has left the list. It is still stored.
 - Two tests sometimes fail when the whole suite loads the computer: "does not let a slow client with over 1,000 queued balls delay the others" and "after downtime bowls one ball at once, then waits as usual". On 26 Dec, each failed in 1 of 5 repeated runs of the main tests. Only the slow-client one was also seen to fail on the code from before commentary.
+- Ask the match refuses some fair questions, such as "runs in the last over", because the over needs a number, and names not written in Latin letters. Without Gemini it refuses more, because it needs to know every word.
 - While a deployment runs two servers, both could give two balls of one match the same wording.
 - The chat limit is kept in memory, so a restart clears it. The page shows only the last 50 messages after a reconnect that missed more.
 - The leaderboard lists every fan with a scored prediction, with no limit or pages.
@@ -405,7 +430,7 @@ The project uses only free services, so some requirements can't be guaranteed. S
 ## AI usage
 
 - **While building:** Claude Code (Claude Opus 5.6) helped write the specification and these documents. [AI_LOG.md](AI_LOG.md) records prompts and responses from 23 Dec 2026.
-- **In the product:** Gemini Flash-Lite checks chat messages. It also writes a line of commentary for each ball. **Planned:** understanding questions. It never supplies the numbers in "Ask the match" answers.
+- **In the product:** Gemini Flash-Lite checks chat messages. It also writes a line of commentary for each ball. It also works out what a question to "Ask the match" is about. It never supplies the numbers in "Ask the match" answers.
 
 ## Credits
 
