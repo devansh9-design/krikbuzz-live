@@ -23,7 +23,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
 | M2 Live feed and scoreboard | **Done.** On the live link on 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. SPEC still requires calibrated scores (3.9) and a compressed full history (3.3); neither is built |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
-| M4 Predictions and leaderboard | In progress: works locally. Left: `test:predict`, and the load test with `--predictions`, on the live link |
+| M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | Not started |
 | M6 AI commentary and Ask the match | Not started |
 | M7 Mobile interface and accessibility | Not started |
@@ -140,6 +140,20 @@ The WebSocket sends `ball` messages, and an `over_result` right after each over'
 | Accounts created | 50 of 50; median wait 3.7 s, longest 6.1 s | All |
 
 Passwords are hashed one at a time, so sign-ups that arrive together wait for each other. The delay after `emittedAt` came out negative (median -110 ms), so the two clocks differed and that figure means nothing here.
+
+**With 50 sign-ups and predictions: passed.** On 26 Dec 2026, 50 clients watched the live link for 300 s (119 balls). 50 accounts were created all together, and then all 50 predicted the same over at once. 10 clients were cut off and reconnected.
+
+| Check | Result | Limit |
+|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 |
+| First to last client receiving a ball | median 10 ms, 95% 28 ms, maximum 194 ms | 1 s |
+| Received after `emittedAt` | median 863 ms, 95% 1034 ms, maximum 1189 ms | Warning if the median is above 1 s |
+| Longest gap between balls | 2.85 s | 3 s |
+| Accounts created | 50 of 50; median wait 3.4 s, longest 5.7 s | All |
+| Predictions | 50 of 50 accepted; median reply 620 ms, slowest 937 ms | No failures |
+| Accepted predictions scored correctly | 50 of 50 | All |
+
+"Received after `emittedAt`" includes any difference between the two clocks, which wasn't measured.
 
 **Close codes don't work on the live link.** Clients that should get 4400 or 4404 see an open, silent connection for about 20 s, then 1006. The same build sends the codes correctly on a local computer. What was tested on 24 Dec 2026:
 
