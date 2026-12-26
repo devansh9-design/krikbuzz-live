@@ -25,7 +25,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | **Done.** `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026, and its clean messages were stored as checked by AI |
-| M6 AI commentary and Ask the match | In progress. Commentary is built and tested locally with a stand-in for Gemini, and its batch size was tried with the real one ([below](#commentary-batch-size-trial)). Not yet measured on the live link. Ask the match isn't built |
+| M6 AI commentary and Ask the match | In progress. On the live link on 26 Dec 2026, all 335 balls judged got an AI line, but only 83.0% within 40 s, so [the 95% target was missed](#commentary-on-the-live-link). Ask the match isn't built |
 | M7 Mobile interface and accessibility | Not started |
 | Bonus: offline scorecard | Not started |
 | G1 Redis scaling, G2 innings summary | Not planned |
@@ -162,7 +162,7 @@ Google's request format was taken from its [documentation](https://ai.google.dev
 3. Each line is checked against its own ball. A wrong or missing one is asked for again, up to 5 times.
 4. A watched ball without a line after 45 s, or with two rejected ones, gets a plain line built from its facts. It is stored as `fallback` and shown as "Automatic", never as AI. An AI line replaces it later.
 
-The targets are an AI line within 40 s for 95% of balls while watched, and within about 25 minutes otherwise. **They haven't been measured on the live link yet.**
+The targets are an AI line within 40 s for 95% of balls while watched, and within about 25 minutes otherwise. **On the live link the first was missed:** 83.0% on 26 Dec 2026 ([below](#commentary-on-the-live-link)). The second hasn't been measured.
 
 Commentary may use 50% of `GEMINI_RPD`. With 500 a day, that is 72 scheduled requests, 128 while someone watches (about 64 minutes a day) and 50 for retries. To see where lines came from, and today's requests:
 
@@ -172,6 +172,26 @@ SELECT * FROM ai_usage ORDER BY day DESC, part;
 ```
 
 A server on your computer with the same key uses the same Google quota as the live one, but each counts only its own requests. Leave `GEMINI_API_KEY` empty locally unless you need it.
+
+## Commentary on the live link
+
+**Result: every ball got an AI line, but too many came late.** Measured on 26 Dec 2026 against https://krikbuzz-live-z1it.onrender.com with `test:commentary` for 15 minutes, from 12:10 IST. It received 359 balls and judged 335, leaving out those of the last 60 s.
+
+| Check | Result | Target or limit |
+|---|---|---|
+| AI line within 40 s of the ball | **83.0%: missed** | 95% (target) |
+| With an AI line at the end | 335 of 335 | |
+| With only a fallback at the end | 0 | |
+| With no line at the end | 0 | |
+| AI line after the ball | median 25.2 s, 95% 56.2 s, maximum 86.1 s | |
+| Fallback after the ball, where one came first | median 47.4 s, maximum 49.9 s | Due after 45 s |
+| Wrong or repeated lines | 0 | 0 |
+| Longest gap between balls | 2.9 s | 3 s |
+
+- **Likely cause of the late lines, not confirmed:** some balls needed a second 30 s round, because a line was rejected or a request was slow or failed. The server's log lines "Gemini gave no answer" would show which.
+- The worker was also catching up with old balls. In the first 11 minutes it sent AI lines for about 11,000 of them, so this wasn't a normal quarter of an hour. That may have added to the delay.
+- Just before, the page was watched for 3 minutes: 75 balls, 2.3 to 2.7 s apart, with AI lines appearing under them. 5 balls showed an "Automatic" line first.
+- `test:predict` and `test:chat` passed as well. Clean chat messages took 2.2 to 2.4 s, against a limit of 2.5 s and 1.0 to 1.3 s earlier that day. Gemini probably missed its 2 s limit, so that the local rules decided. Who decided wasn't checked in the database.
 
 ## Commentary batch size trial
 
@@ -248,6 +268,15 @@ Passwords are hashed one at a time, so sign-ups that arrive together wait for ea
 | Longest gap between balls | 2.83 s | 3 s |
 
 Just before it, `test:chat` passed on the live link. Messages checked by Gemini took 1.0 to 1.3 s, against a limit of 2.5 s, and the first reached the other fan 1.3 s after it was sent. The database showed all 5 clean messages as `visible` and `ai`, and the abusive one as `blocked` and `local`. Many fans chatting at once has been tested only locally, with a stand-in for Gemini.
+
+**With commentary deployed: passed.** On 26 Dec 2026, 50 clients watched the live link for 300 s (119 balls), and 10 of them were cut off and reconnected. There were no sign-ups.
+
+| Check | Result | Limit |
+|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 |
+| First to last client receiving a ball | median 12 ms, 95% 30 ms, maximum 312 ms | 1 s |
+| Received after `emittedAt` | median 485 ms, 95% 592 ms, maximum 788 ms | Warning if the median is above 1 s |
+| Longest gap between balls | 2.68 s | 3 s |
 
 **Close codes don't work on the live link.** Clients that should get 4400 or 4404 see an open, silent connection for about 20 s, then 1006. The same build sends the codes correctly on a local computer. What was tested on 24 Dec 2026:
 

@@ -763,3 +763,30 @@ Run the full tests and the build again, then stop.
 The list shows the last 30 balls in a scrolling area 360 px high. A reader who has scrolled down keeps their place; one at the very top sees each new ball. Checked in a browser at 360 px, with a stand-in for Gemini: over 20 updates, the ball being read did not move. Page Down and Home work, and the page doesn't scroll sideways.
 
 README lists the two tests that sometimes fail under load. All 904 tests pass and the build succeeds. No other setting changed.
+
+---
+
+## 26 Dec 2026, feature 7: verified on the live link
+
+**Prompt**
+
+````text
+Feature 7 is live at https://krikbuzz-live-z1it.onrender.com. Verify it, one step at a time. Don't change code, settings or limits.
+
+1. Wake the server (up to 90 s) and confirm the page has the Commentary list. If not, stop.
+2. Watch the page for 3 min: balls every 2.5 s, "AI" lines appearing. Show me 5 AI lines beside their ball facts. If all lines are "Automatic", stop and tell me which Render logs to check. Then close the page.
+3. Run test:predict, then test:chat.
+4. Run test:commentary for 15 min.
+5. Run the load test: 50 clients, 300 s, no sign-ups.
+6. Record the real results in README with the date, including missed targets and AI/fallback/missing counts. Keep M6 "In progress". Add a short AI_LOG entry.
+7. If only README.md and AI_LOG.md changed, commit and push them. Otherwise ask me.
+
+If a step fails, don't fix or rerun it. Record it with the likely cause, and continue only if the next result would still be fair.
+Print only summaries, not full logs. End with one table: step, result, limit.
+````
+
+**Response (summary)**
+
+All scripts passed, but one target was missed. In 15 minutes, all 335 balls judged got an AI line (0 fallbacks and 0 missing at the end), with no wrong or repeated line. Only 83.0% came within 40 s, against a target of 95%. The likely cause is balls that needed a second 30 s round, while the worker was also catching up with about 11,000 old balls. This isn't confirmed.
+
+The load test passed: 50 clients, 119 balls, nothing lost, and a longest gap of 2.68 s. `test:chat` passed, but its clean messages took 2.2 to 2.4 s, so Gemini probably missed its 2 s limit and the local rules decided. M6 stays "In progress".
