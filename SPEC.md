@@ -1,6 +1,6 @@
 # Krikbuzz Live: technical specification
 
-Status: **revision 12**. All mandatory features are built. M3 and M5 are still in progress, for the reasons in the README. Section 3.9 was calibrated, and a restore from our own backups passed, on 26 Dec 2026. O1 was decided on 24 Dec 2026: the database is Supabase. Two decisions are open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
+Status: **revision 12**. All mandatory features are built. M3 and M5 are still in progress, for the reasons in the README. Section 3.9 was calibrated, and a restore from our own backups passed, on 26 Dec 2026. O1 was decided on 24 Dec 2026: the database is Supabase. O2 was decided on 26 Dec 2026: the five other Render services are suspended for January. One decision, O3, is open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
 
 Labels, used where the source matters:
 
@@ -30,16 +30,18 @@ Nothing below is approved.
 
 | # | Question | Facts | Needed by |
 |---|---|---|---|
-| **O2** | Which existing Render services can be suspended until 31 Jan? | The workspace has five other free web services (checked 23 Dec). All share 750 hours a month, and this project alone needs 744 in January. If the hours run out, every free service is suspended until the next month | Before 1 Jan; check December's remaining hours before deploying |
 | **O3** | What is cut first if time runs out? | **Current order:** bonus, visual polish, Replay's earlier matches, calibration detail. **Proposed order:** visual polish, Replay's earlier matches, calibration detail, bonus. Replay and calibration stay in scope either way | Only if work slips |
 
 ### Decided: O1, the database is Supabase
 
 Decided on 24 Dec 2026, on the free plan in Singapore. It avoids Render's 30-day expiry and deleting another project's database. The condition was under about 350 bytes for each stored ball: 274 bytes were measured locally with commentary, compacted. The cost is a 500 MB limit instead of 1 GB, and database traffic that probably counts towards Render's 5 GB (**not measured**).
 
-**Recommendations [E], not decisions**
+### Decided: O2, all five other Render services are suspended in January
 
-- **O2:** Your choice. January leaves only 6 spare hours, so all five services would need to be suspended or stay almost unused.
+Decided on 26 Dec 2026 [Y]: you suspend them from 1 to 31 January. All services in the workspace share 750 free hours a month, and this project alone needs 744 in January, which leaves only 6. If the hours run out, every free service is suspended until the next month. **Still to do on 1 Jan.**
+
+**Recommendation [E], not a decision**
+
 - **O3:** The proposed order, because the bonus is worth up to 30 points.
 
 ### Zero-cost rule [Y]
@@ -87,7 +89,7 @@ These are open conflicts, not solved problems. The README will report them with 
 | Gemini free requests per minute (`GEMINI_RPM`) and per day (`GEMINI_RPD`) | AI Studio, Rate limit page | 15 a minute and 500 a day (as set in `.env`, 26 Dec) |
 | Gemini input tokens per minute (`GEMINI_TPM`) | Same page | 250,000 (as set in `.env`, 26 Dec) |
 | Gemini eligibility: the project is on the free tier, a test request works, and the terms' user-location and age conditions have been checked against this demo | AI Studio, and Google's terms | ______ |
-| Other free services in your Render workspace | Render | 5 web services (checked 23 Dec); see O2 |
+| Other free services in your Render workspace | Render | 5 web services (checked 23 Dec), to be suspended from 1 to 31 Jan (O2) |
 | Render free hours used in December | Render, Billing page | ______ |
 
 **Third-party estimates: not used as design limits**
@@ -813,7 +815,7 @@ Read each day's code and note what broke, because the walkthrough asks about bot
 | **50 clients request `since=0` after days of history** | The contract is met, but it is slow and could use up the month's bandwidth (3.5). Start fresh at submission, measure compression, and ask the organisers which `since` their test uses |
 | **Free hosting sleeps, restarts or is too slow** | No free fix is guaranteed. Load test on 24 Dec, and report the result |
 | **Supabase pauses the project, or it is lost** | A running match keeps it active. Our own daily backups. A restore to a PC passed on 26 Dec. Moving a backup to a new live database is **not rehearsed** |
-| **Other services use up the shared Render hours** | Suspend those chosen in O2; check hours weekly |
+| **Other services use up the shared Render hours** | All five are suspended from 1 to 31 Jan (O2); check hours weekly |
 | Database reaches its storage limit | Warning at 400 MB, then a decision. No automatic deletion |
 | **The free Gemini quota is too small for every ball** | Larger batches if the trial allows; otherwise a growing queue, reported as an unmet requirement (3.11) |
 | Google changes or removes the free quota | Marked fallbacks continue; the README says so |
@@ -893,7 +895,7 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 - [ ] README states every limitation in section 1, with measured results
 - [ ] Account limits in section 1 filled in
 - [x] A restore from the routine backups passed
-- [ ] O2 decided, and O3 if work slipped
+- [x] O2 decided, and O3 if work slipped
 - [ ] Every row of "Evidence required" passed, or reported in the README as a limitation
 - [x] AI commentary share and delay measured on the live link
 - [x] Chat shows the AI processing notice
