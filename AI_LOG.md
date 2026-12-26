@@ -1184,3 +1184,73 @@ The Render check at full size stays "Not run". The first download used 2.8 s of 
 `npm run test:history` repeats the large measurement in under a minute.
 
 Should I apply the same 30-an-hour limit to `since=1` and other very large downloads?
+
+## 26 Dec 2026, memory limit for compressed downloads
+
+**Prompt**
+
+````text
+Yes: apply the same 30-an-hour limit to any request without "limit" whose response would be above about 10 MB compressed, whatever its since. Estimate the size from the number of balls, so it also counts right after a restart. Smaller requests stay unlimited.
+
+Before committing, make memory safe on Render's 512 MB:
+1. Find what makes up the 415 MB, and say whether it includes the test's own clients.
+2. Cap the kept blocks at a fixed size, dropping the least recently used.
+3. Repeat the measurement with 1,350,000 balls, a realistic Node memory limit and two full downloads at once. The server must stay under 400 MB, and live balls must still arrive within 1 s.
+4. If Render needs a changed start command or variable, give me the exact value.
+
+Run the full suite and the build, and update the docs. If memory passes, commit as "Feature 10B: Compressed history" and push. If not, stop and show me the numbers. Short summary only.
+````
+
+**Response**
+
+Memory passes: with 1,350,000 balls and two full downloads at once, the server peaked at 338 MB on this PC. All 1,005 tests and the build pass, so I pushed it as `f165398`. Render is serving it and balls are still being bowled, but I haven't measured memory or large downloads there.
+
+- **The 415 MB:** it was the server alone, without the test's clients. In a repeat, about 250 MB of it was JavaScript heap, with only 42 MB still in use. The rest was garbage that Node hadn't cleared.
+- **Memory limits:** Node's heap is now limited to 256 MB. Kept blocks are capped at 48 MB for each match centre, least recently used dropped first. Real lines should need about 41 MB by 31 Jan, so they should fit.
+- **Live balls:** the slowest took 16 ms to arrive.
+- **Download limit:** it now covers any `since`, and counts right after a restart. It starts at about 333,000 balls, or 9 to 10 days of play.
+
+**One extra fix:** the first run at this size failed, with live balls up to 1.28 s late even when nothing was downloading. At the end of each over, the server was reading every ball ever stored. It now reads only the current match's, and scoring is unchanged. The live match would have slowed down the same way as January went on.
+
+**On Render:** check the start command under Settings.
+- If it is `npm start`, change nothing.
+- If it is anything else, add this environment variable: `NODE_OPTIONS` = `--max-old-space-size=256`
+
+The first full download at that size used 18 s of CPU here, so it could take 3 minutes or more on Render's 0.1 CPU. The Render check at full size stays "Not run". This exchange was added to AI_LOG after the push, so that edit isn't committed.
+
+## 26 Dec 2026, live checks after the compressed history
+
+**Prompt**
+
+````text
+Render's start command is now "node --max-old-space-size=256 dist/server/index.js". Record that in README's deployment steps, including why NODE_OPTIONS isn't used: it could also limit the build.
+
+Then check the live link, one at a time, with no page open:
+1. test:predict, because the query that scores each over was rewritten.
+2. One full download of /api/matches/demo/balls: valid gzip, seq from 1 with none missing or repeated, and the time and size. Live balls must keep arriving within 3 s of each other meanwhile.
+3. Load test: 50 clients, 300 s.
+
+Record the real results. Mark M2 "Done" only if 1 and 2 pass, and say that the full-size Render check is still "Not run". Mark M3 "Done" only if every part of it in SPEC passes; otherwise say exactly what is left. Commit and push README, SPEC and AI_LOG only. End with one table: check, result, limit.
+````
+
+**Response**
+
+All three live checks passed. M2 is now "Done", but M3 stays "In progress". README, SPEC and AI_LOG are committed and pushed, and README has the new start command and why `NODE_OPTIONS` isn't used.
+
+**Left for M3**
+1. **Close codes:** 4400, 4404 and 1001 don't reach clients on Render, though they work locally. No fix has been found.
+2. **Long histories:** the local test in SPEC of 50 clients with `since=0` over the WebSocket, at 1 and 7 days of history, hasn't been run on the real server.
+3. **Shared blocks:** SPEC 3.5 says that clients catching up share recent blocks of history. The server still reads them separately for each client.
+
+The full-size check on Render (241,920 balls) is still "Not run": the live history is about a tenth of that.
+
+| Check | Result | Limit |
+|---|---|---|
+| `test:predict` | Passed: 8 runs in the over, the right points, and all 54 ranks right | All correct |
+| Full download: balls | 22,140, `seq` 1 to 22140, none missing or repeated | None missing or repeated |
+| Full download: format | One valid gzip stream | Valid gzip |
+| Full download: size and time | 680,683 bytes (11,269,071 uncompressed) in 4.8 s | None set |
+| Longest gap between live balls during the download | 2.61 s | 3 s |
+| Load test: missing, repeated or out-of-order balls | 0 of 119 | 0 |
+| Load test: first to last client | 326 ms at most | 1 s |
+| Load test: longest gap between balls | 2.72 s | 3 s |

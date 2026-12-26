@@ -21,9 +21,9 @@ A feature is marked **Done** only once its tests pass on the live link.
 | Feature | Status |
 |---|---|
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
-| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated) since 26 Dec, and live since that day: the match in progress carried on across the deployment, with no missing ball. The [full history is compressed](#download-sizes) locally. Left: that on the live link, at full size |
+| M2 Live feed and scoreboard | **Done.** Checked on the live link on 26 Dec 2026: `test:predict` passed, and [a full download](#download-sizes) had all 22,140 balls, none missing or repeated, while live balls kept arriving. On 25 Dec, `sandbox` played one match of 245 balls, all in order, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated). **Not run:** a full download on Render at full size, 241,920 balls (SPEC section 8) |
 | Replay (SPEC 3.6) | **Done.** [How it works](#how-replay-works). Checked on the live link on 26 Dec 2026: a replay at 10x, both commentary labels, the live score and Back to Live |
-| M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
+| M3 Realtime and reconnect | In progress. [The load test](#load-test-live-link) passed on the live link on 26 Dec 2026: 50 clients, 300 s, no ball lost. Left: (1) close codes 4400, 4404 and 1001 [don't reach clients on Render](#earlier-runs); (2) the local test in SPEC section 8 of 50 clients with `since=0` over the WebSocket, at 1 and 7 days of history, hasn't been run on the real server; (3) clients catching up don't share blocks of history, as SPEC 3.5 describes |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026 |
 | M6 AI commentary and Ask the match | **Done.** On the live link on 26 Dec 2026, 18,395 of 18,397 balls over an hour old had an AI line (99.99%). The other 2 kept a fallback after 5 rejections. While watched, 95.7% of lines came within 40 s without a backlog ([target 95%](#commentary-on-the-live-link)). In that run Render restarted the server, which stopped play for 85 s, so `test:commentary` failed on the gap between balls. [Ask the match](#how-ask-the-match-works) passed `test:ask` |
@@ -130,7 +130,6 @@ npm run test:history
 | `DATABASE_CA_CERT` | For Supabase | The database's root certificate, as text |
 | `TEST_DATABASE_URL` | Required by `npm test` | A separate local database with `test` in its name |
 | `PORT` | Optional | Default 3000 |
-| `NODE_OPTIONS` | On Render, only if its start command isn't `npm start` | `--max-old-space-size=256`. Keeps memory under Render's 512 MB. `npm start` already sets it |
 | `BALL_INTERVAL_MS` | Optional | Time between balls. Default 2500; the server refuses to start above 3000 |
 | `LOG_BALL_TIMING` | Optional | `1` logs one line for each ball with the milliseconds spent on each step: starting `late`, getting a connection (`connect`), `begin`, `lock`, `write`, `commit`, `broadcast`, and `flush` (until the network has taken it for every client) |
 | `JWT_SECRET` | Required | Signs login tokens. At least 32 characters. Changing it logs everyone out |
@@ -142,6 +141,15 @@ npm run test:history
 | `COMMENTARY_TIMEOUT_MS` | Optional | How long one commentary request may take. Default 90000 |
 | `COMMENTARY_WATCHED_GAP_MS` | Optional | Between commentary requests while someone is watching. Default 30000 |
 | `COMMENTARY_IDLE_GAP_MS` | Optional | Between commentary requests for all waiting balls. Default 1200000 |
+
+### Deploying on Render
+
+A free web service in Singapore, with these settings:
+
+- **Start command:** `node --max-old-space-size=256 dist/server/index.js`. The limit is on Node's JavaScript heap, in MB. Without one, Node may let garbage build up, and Render stops a server that passes 512 MB.
+- **`NODE_OPTIONS` isn't used** for that limit. Render's environment variables also apply to the build, so it could limit the build's memory too.
+- **Health check path:** `/api/health`.
+- **Environment variables:** the required ones above, `DATABASE_CA_CERT` for Supabase, and the `GEMINI_` ones for AI. Render sets `PORT` itself.
 
 ### API so far
 
@@ -341,17 +349,17 @@ It ran for 15 minutes, received 359 balls and judged 335.
 
 ## Load test (live link)
 
-**Latest run: passed.** On 26 Dec 2026 at 15:01 IST, with Ask the match deployed, 50 clients watched the live link for 300 s (119 balls). 10 were cut off and reconnected. It started seconds after commentary run 2, when balls had been steady for 12 minutes.
+**Latest run: passed.** On 26 Dec 2026 at 18:38 IST, with the compressed history deployed, 50 clients watched the live link for 300 s (119 balls, `seq` 22149 to 22267). 10 were cut off and reconnected. The other two checks had finished, and this test opened no page.
 
 | Check | Result | Limit |
 |---|---|---|
 | Missing, repeated or out-of-order balls | 0 | 0 |
-| First to last client receiving a ball | median 6 ms, 95% 51 ms, maximum 419 ms | 1 s |
-| Received after `emittedAt` | median 676 ms, maximum 1038 ms | Warning above 1 s (median) |
-| Longest gap between balls | 2.77 s | 3 s |
+| First to last client receiving a ball | median 22 ms, 95% 115 ms, maximum 326 ms | 1 s |
+| Received after `emittedAt` | median -159 ms, maximum 154 ms | Warning above 1 s (median) |
+| Longest gap between balls | 2.72 s | 3 s |
 | Other lost connections | 0 | |
 
-Google answered 503 to 6 commentary requests during this run. Balls stayed on time.
+A negative delay means that the two clocks differ, so that row says nothing about speed here.
 
 ### Earlier runs
 
@@ -419,6 +427,18 @@ Just before it, `test:chat` passed on the live link. Messages checked by Gemini 
 | Received after `emittedAt` | median 485 ms, 95% 592 ms, maximum 788 ms | Warning if the median is above 1 s |
 | Longest gap between balls | 2.68 s | 3 s |
 
+**With Ask the match deployed: passed.** On 26 Dec 2026 at 15:01 IST, 50 clients watched the live link for 300 s (119 balls). 10 were cut off and reconnected. It started seconds after commentary run 2, when balls had been steady for 12 minutes.
+
+| Check | Result | Limit |
+|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 |
+| First to last client receiving a ball | median 6 ms, 95% 51 ms, maximum 419 ms | 1 s |
+| Received after `emittedAt` | median 676 ms, maximum 1038 ms | Warning above 1 s (median) |
+| Longest gap between balls | 2.77 s | 3 s |
+| Other lost connections | 0 | |
+
+Google answered 503 to 6 commentary requests during this run. Balls stayed on time.
+
 **Close codes don't work on the live link.** Clients that should get 4400 or 4404 see an open, silent connection for about 20 s, then 1006. The same build sends the codes correctly on a local computer. What was tested on 24 Dec 2026:
 
 - **Not timing.** Waiting 250 ms before closing didn't help: 0 of 120 connections got their code, so that wait was removed. The server's own 1009 code, for an oversized message, is lost as well, even 8 s into a working connection.
@@ -470,7 +490,19 @@ The first row was measured by `npm run test:history`, with commentary made of ra
 
 **Visitors already got compressed responses before this**, because Cloudflare, in front of Render, compresses them. So the saving is between Render and Cloudflare. Whether Render counts bytes before or after that isn't known.
 
-**The history expected by 31 Jan, on this PC:** 1,350,000 balls, measured on 26 Dec 2026 while 50 clients followed a match with a ball every 0.5 s. Node's heap was limited to 256 MB, as in `npm start`.
+**On the live link: passed.** On 26 Dec 2026 at 18:38 IST, one full download of `/api/matches/demo/balls`:
+
+| Check | Result | Limit |
+|---|---|---|
+| Balls | 22,140, `seq` 1 to 22140, none missing or repeated | None missing or repeated |
+| Format | One valid gzip stream, with the right length and checksum | |
+| Size received | 680,683 bytes, for 11,269,071 uncompressed: 16.6 times smaller, 31 bytes a ball | |
+| Time | 4.8 s, first bytes after 0.8 s | |
+| Longest gap between live balls meanwhile | 2.61 s | 3 s |
+
+That is about a tenth of the 241,920 balls in SPEC section 8, so the check at full size on Render is still **Not run**.
+
+**The history expected by 31 Jan, on this PC:** 1,350,000 balls, measured on 26 Dec 2026 while 50 clients followed a match with a ball every 0.5 s. Node's heap was limited to 256 MB, as on Render.
 
 | Download | Size | Time | Slowest live ball | Server CPU | Highest memory so far |
 |---|---|---|---|---|---|
@@ -484,7 +516,7 @@ The first row was measured by `npm run test:history`, with commentary made of ra
 - **What uses the memory,** in the server alone, at 337 MB: JavaScript heap 185 MB, of which only 42 MB is still in use after a collection; buffers 63 MB, mostly the kept blocks; other parts of Node 89 MB.
 - **The 415 MB measured first,** with 241,920 balls, didn't include the test's own clients either. In a repeat it came to 396 MB, of which about 250 MB was heap that Node hadn't collected, because nothing told it to hurry.
 - **A slow query was found this way.** At the end of each over the server read every ball ever stored, which held up the ball by 0.9 s at this size. It now reads only the current match's.
-- **None of this has been run on Render,** which has 0.1 CPU: 18 s of CPU would take about 3 minutes there, or more if that CPU is slower.
+- **Nothing of this size has been run on Render,** which has 0.1 CPU: 18 s of CPU would take about 3 minutes there, or more if that CPU is slower.
 
 ## Visitor addresses
 
