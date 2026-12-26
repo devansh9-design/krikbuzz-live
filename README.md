@@ -25,7 +25,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026 |
-| M6 AI commentary and Ask the match | In progress until commentary coverage is confirmed. On the live link on 26 Dec 2026, every ball judged got an AI line in both runs: 83.0% within 40 s during a backlog, then 95.7% without one, against [a target of 95%](#commentary-on-the-live-link). `test:commentary` still failed the second time, because Render replaced the server and play stopped for 85 s. [Ask the match](#how-ask-the-match-works) passed `test:ask` there the same day |
+| M6 AI commentary and Ask the match | **Done.** On the live link on 26 Dec 2026, 18,395 of 18,397 balls over an hour old had an AI line (99.99%). The other 2 kept a fallback after 5 rejections. While watched, 95.7% of lines came within 40 s without a backlog ([target 95%](#commentary-on-the-live-link)). In that run Render restarted the server, which stopped play for 85 s, so `test:commentary` failed on the gap between balls. [Ask the match](#how-ask-the-match-works) passed `test:ask` |
 | M7 Mobile interface and accessibility | Not started |
 | Bonus: offline scorecard | Not started |
 | G1 Redis scaling, G2 innings summary | Not planned |
@@ -237,6 +237,8 @@ Ask may use 15% of `GEMINI_RPD`: 75 questions a day with 500. After that, keywor
 **Run 2: why play stopped.** Render's log shows that it told the server to stop at 14:47:35 IST, one minute into the run and about three minutes after the deployment. A new one started at 14:48:55, and the next ball came at 14:48:59. There was no crash, no error in our log and no event in Render's list, and two clients were connected. Free services may be restarted at any time, so that is the likely cause, but Render gave no reason. No ball was lost: `seq` went from 18969 to 18970. The 8 lost connections were probably the test retrying meanwhile.
 
 The gap also means that about 34 fewer balls were bowled. Lines for the balls bowled just before it were probably late for the same reason. Just before run 2, 981 of the last 1,000 balls had an AI line. Google answered 503 to two requests in the last minutes of the run. The run wasn't repeated.
+
+**Coverage of all balls: 99.99%.** On 26 Dec 2026, 18,395 of the 18,397 live balls over an hour old had an AI line. The other 2 kept a fallback after Gemini's line was rejected 5 times. The goal in SPEC 3.11 is at least 99% within 24 hours.
 
 ### Run 1 in detail
 

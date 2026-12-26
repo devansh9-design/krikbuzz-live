@@ -926,3 +926,17 @@ The load test was started straight after that run, before its result had been lo
 | Load test, longest gap between balls | Passed: 2.77 s | 3 s |
 
 M6 stays "In progress" until commentary coverage is confirmed.
+
+## 26 Dec 2026, feature 7 and 8: M6 done
+
+**Prompt**
+
+````text
+Yes, coverage is confirmed: 18,395 of 18,397 live balls over an hour old have an AI line (99.99%, 26 Dec), and the other 2 kept a fallback after 5 rejections. Mark M6 "Done" with that figure, and still mention the 85 s Render restart. Update README and AI_LOG only, then commit and push them.
+````
+
+**Response**
+
+M6 is marked **Done** in README, with your figure: 18,395 of 18,397 balls (99.99%), and 2 that kept a fallback after 5 rejections. The 85 s Render restart is still mentioned there, along with the `test:commentary` failure it caused. I recorded the coverage figure as you gave it and didn't measure it again.
+
+Only README and AI_LOG changed, and both are committed and pushed.
