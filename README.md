@@ -21,7 +21,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | Feature | Status |
 |---|---|
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
-| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated) since 26 Dec, tested locally but not yet on the live link. Left: a compressed full history (SPEC 3.3) |
+| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated) since 26 Dec, and live since that day: the match in progress carried on across the deployment, with no missing ball. Left: a compressed full history (SPEC 3.3) |
 | Replay (SPEC 3.6) | **Done.** [How it works](#how-replay-works). Checked on the live link on 26 Dec 2026: a replay at 10x, both commentary labels, the live score and Back to Live |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
@@ -473,8 +473,9 @@ Each ball's row is written again when it is reserved and when its line is saved,
 In this build:
 
 - On the live link, a WebSocket with an invalid `since` or an unknown match stays open and silent for about 20 s and then ends with 1006, instead of closing with 4400 or 4404. It works locally. See [above](#load-test-live-link).
-- The simulator keeps to one kind of extra a ball: no runs off a no-ball, at most one run for a wide, and no runs with a wicket. Real matches have a few of each.
-- Cricsheet doesn't say who bowls spin, so the spin group is an estimate. Any bowler can also get a stumping, because dismissal types don't depend on the bowler.
+- Rare balls are simplified. 5 runs off the bat count as 4, a no-ball is always one run, and a wicket has no runs. A wide worth more than one run counts as that many one-run wides, so there are slightly more wides than in real matches. 3 byes or leg-byes count as 2, and 5 as 4.
+- The spin group is an estimate, because Cricsheet doesn't say how anyone bowls. Middle-overs bowlers with a stumping in the three seasons count as spin, so spinners without one are in the middle-overs group.
+- Any bowler can get a stumping, even a fast one, because dismissal types don't depend on the bowler.
 - When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
 - An earlier match's replay doesn't show the venue, because balls don't carry it. The teams are listed in batting order.

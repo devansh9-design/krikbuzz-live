@@ -1045,3 +1045,23 @@ The simulator now uses probabilities measured from Cricsheet, and all four figur
 - The calibration adds no real names. "Virat Kohli" was already in some Ask, chat and commentary tests, and I left those alone.
 
 M2 stays "In progress". The README and AI_LOG edits from the Replay live check are still uncommitted too.
+
+## 26 Dec 2026, simulator calibration: live check
+
+**Prompt**
+
+````text
+Commit everything as "Feature 9B: Cricsheet calibration", after checking that no Cricsheet files are staged, then push. When Render serves the new version, check that the match in progress continues with no missing seq, and that the Cricsheet credit shows on the page. In README's known limitations, remove the outdated placeholder line and list the rare-ball and spin estimates. Commit and push that, then report in a few lines.
+````
+
+**Response**
+
+The calibration is live: I pushed it as `f53bc5f`, with no Cricsheet files staged, and Render was serving it 37 s later.
+
+- **Match in progress:** it carried on across the deployment, from 65/2 (8.3) to 107/3 (13.0). All 82 balls so far, `seq` 20589 to 20670, are there, with none missing or repeated.
+- **Credit:** it shows at the bottom of the live page, with working links to Cricsheet and the licence.
+- **README:** the placeholder line was already gone, and Known limitations now lists the rare-ball and spin estimates. That and this log are in a second commit, also pushed.
+
+Two gaps in play, neither of which lost a ball:
+- One gap was 3.06 s, just over the 3 s limit, about when I pushed. I didn't look into the cause.
+- Play had also stopped for about an hour until my first request, most likely because the free server was asleep. If the demo should stay live, it needs the outside monitor described in SPEC section 1.
