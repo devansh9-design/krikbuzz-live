@@ -27,8 +27,8 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026 |
 | M6 AI commentary and Ask the match | **Done.** On the live link on 26 Dec 2026, 18,395 of 18,397 balls over an hour old had an AI line (99.99%). The other 2 kept a fallback after 5 rejections. While watched, 95.7% of lines came within 40 s without a backlog ([target 95%](#commentary-on-the-live-link)). In that run Render restarted the server, which stopped play for 85 s, so `test:commentary` failed on the gap between balls. [Ask the match](#how-ask-the-match-works) passed `test:ask` |
-| M7 Mobile interface and accessibility | In progress: [six views, a scorecard and accessibility checks](#how-the-page-works) work locally. Left: a check on a real phone and on the live link |
-| Bonus: offline scorecard | Not started |
+| M7 Mobile interface and accessibility | **Done.** [Six views, a scorecard and accessibility checks](#how-the-page-works). Checked on a real phone on the live link on 26 Dec 2026 |
+| Bonus: offline scorecard | In progress: [it works locally](#how-the-offline-scorecard-works). Left: a check on the live link and on a real phone |
 | G1 Redis scaling, G2 innings summary | Not planned |
 
 ## Setup
@@ -249,6 +249,22 @@ The live score and six tabs stay on screen: **Live, Replay, Scorecard, Predict, 
 - **Errors** are tried again automatically, and have a "Try again" button. While the connection is lost, "Reconnecting…" shows beside the score in every view.
 
 `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out.
+
+## How the offline scorecard works
+
+Open the site once, and the scorecard can be opened again without a connection. The site can also be installed from the browser's menu.
+
+- **Saved on the device:** the balls and details of the current match and of the last finished one. The current match is saved at most once every 3 s, so the last ball or two can be missing. Anything older is deleted.
+- **Offline, or while the server wakes up,** Live and Scorecard show the saved match, marked "Offline: saved at 14:32", with the date if that wasn't today. It is never called live.
+- **Two scorecards:** "Current match" and "Last finished match", online too. If the device didn't follow the last finished match, the page downloads it once.
+- **Replay, Predict, Chat and Ask** say that they need a connection. Typed text stays while the page is open. Nothing is sent later by itself.
+- **When the connection returns,** the page goes live without a refresh.
+- **If the browser blocks storage or has no room,** the live site works as before, and never says that something was saved.
+- **Not saved for offline use:** logins, chat and predictions. The cache for the page holds only the app's own files.
+
+**A slow server:** the page always comes from the network first. If that takes over 4 s, the copy on the device opens instead, so right after a deployment a very slow connection can show the old version once.
+
+`tests/offline.test.ts` checks this in a real browser, with the production build. The scorecard must match the server's after an offline reload. It also covers a server that is still waking up, an update, blocked and full storage, what is in the caches, and axe on every view.
 
 ## How Replay works
 
@@ -565,9 +581,11 @@ In this build:
 - Any bowler can get a stumping, even a fast one, because dismissal types don't depend on the bowler.
 - When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
+- The offline scorecard needs one earlier visit with a connection. Browsers can delete saved data, for example when space runs out or after weeks without a visit. A private window forgets it when closed.
+- Offline, the Live view has no commentary list. The latest ball and its over are shown.
 - An earlier match's replay doesn't show the venue, because balls don't carry it. The teams are listed in batting order.
 - Replay has no button for the next match, only for the one before and the current one.
-- The scorecard shows only the current match, so a finished one disappears when the next begins. Its balls can still be seen in Replay.
+- The scorecard covers the current match and the last finished one. Older ones can only be seen in Replay.
 - Clients catching up over the WebSocket each read history from the database, uncompressed. The compressed blocks serve only `GET .../balls`.
 - Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.
 - The word list can't know every insult or spelling. Words that also have an ordinary meaning, such as "kutta" (a dog), are left to Gemini, so they pass when it can't answer. All swear words on the list are blocked, even in friendly use.

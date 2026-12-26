@@ -10,12 +10,17 @@ import { startFeed, type Feed, type FeedState, type FeedView } from './feed.js';
 import { LoadError } from './LoadError.js';
 import { Pinned } from './Pinned.js';
 import { Predictions } from './Predictions.js';
+import { useDeviceOnline, useOffline } from './connection.js';
 import { startReplay, type Replay, type ReplayState } from './replay.js';
 import { ReplayView } from './ReplayView.js';
 import { NO_RESULTS, startResults, type Results } from './results.js';
 import { BallNow, CurrentOver, Scoreboard } from './Score.js';
-import { Scorecard } from './Scorecard.js';
+import { NOTHING_SAVED, startSaved, viewOfSaved, type Saved } from './saved.js';
+import { Scorecards, type Choice } from './Scorecard.js';
 import { useView, VIEWS, type ViewId } from './views.js';
+
+/** A saved match can stand in for the live one here. The other views need a connection. */
+const WORKS_OFFLINE: readonly ViewId[] = ['live', 'scorecard'];
 
 const TITLES: Record<ViewId, string> = {
   live: 'Live', replay: 'Replay', scorecard: 'Scorecard', predict: 'Predict', chat: 'Chat', ask: 'Ask the match',
@@ -36,6 +41,16 @@ export function App() {
   /** Null until the Replay view is first opened. The live feed never knows about it. */
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const player = useRef<Replay | null>(null);
+  const [saved, setSaved] = useState(NOTHING_SAVED);
+  const saver = useRef<Saved | null>(null);
+  const [card, setCard] = useState<Choice>('current');
+  const isDeviceOnline = useDeviceOnline();
+  const isOffline = useOffline(state);
+  // While there is no live match, the saved one stands in for it, and always says so.
+  const shown = view ?? (isOffline && saved.current ? viewOfSaved(saved.current) : null);
+  // If the browser couldn't store what is on screen, it must not claim to have.
+  const isStored = saved.current !== null && (!view || view.balls === saved.current.balls);
+  const savedAt = isOffline && isStored ? saved.current!.savedAt : null;
 
   function openReplay({ match }: FeedView): void {
     player.current?.stop();
@@ -52,10 +67,14 @@ export function App() {
     const { origin } = window.location;
     chatFeed.current = startChat({ origin, matchId: 'demo', onChange: setChat });
     commentaryFeed.current = startCommentary({ origin, matchId: 'demo', onChange: setLastBalls });
+    saver.current = startSaved({ origin, onChange: setSaved });
     let hasOpened = false;
     feed.current = startFeed({
       origin,
-      onChange: setState,
+      onChange(next) {
+        setState(next);
+        if (next.view) saver.current?.update(next.view);
+      },
       onConnected() {
         if (loader.current) loader.current.reload();
         else loader.current = startResults({ origin, matchId: 'demo', onChange: setResults });
@@ -91,9 +110,17 @@ export function App() {
       chatFeed.current = null;
       commentaryFeed.current?.stop();
       commentaryFeed.current = null;
+      saver.current?.stop();
+      saver.current = null;
       closeReplay();
     };
   }, []);
+
+  const wasOnline = useRef(true);
+  useEffect(() => {
+    if (wasOnline.current !== isDeviceOnline) feed.current?.setOnline(isDeviceOnline);
+    wasOnline.current = isDeviceOnline;
+  }, [isDeviceOnline]);
 
   const isReplayShown = current === 'replay';
   const hasView = view !== null;
@@ -104,13 +131,14 @@ export function App() {
     // Only what decides whether to open one, so not every ball.
   }, [isReplayShown, hasView, hasReplay]);
 
+  const isLiveMatch = view !== null;
   const contents: Record<ViewId, (view: FeedView) => ReactNode> = {
     live: (view) => (
       <>
         <Scoreboard match={view.match} withScore={false} />
-        <BallNow title="Latest ball" ball={view.latest} match={view.match} isLive />
+        <BallNow title={savedAt === null ? 'Latest ball' : 'Last saved ball'} ball={view.latest} match={view.match} isLive={savedAt === null} />
         {view.over.length > 0 && <CurrentOver balls={view.over} />}
-        <Commentary balls={lastBalls} />
+        {isLiveMatch && <Commentary balls={lastBalls} />}
         {view.match.lastResult && !view.latest?.result && (
           <p className="muted">Previous match: {view.match.lastResult}</p>
         )}
@@ -127,7 +155,9 @@ export function App() {
       ) : (
         <p role="status">Loading the match…</p>
       ),
-    scorecard: (view) => <Scorecard view={view} />,
+    scorecard: (view) => (
+      <Scorecards view={view} savedAt={savedAt} finished={saved.finished} chosen={card} onChoose={setCard} />
+    ),
     predict: (view) => (
       <Predictions
         view={view}
@@ -158,14 +188,30 @@ export function App() {
         </div>
         <Account />
       </header>
-      <Pinned feed={state} current={current} />
+      <Pinned feed={state} shown={shown} savedAt={savedAt} current={current} />
       <main>
         {/* All of them stay on the page, hidden, so that nothing typed or loaded is lost. */}
         {VIEWS.map(({ id }) => (
           <View key={id} id={id} isShown={id === current}>
             {id === current && error && <LoadError text={error} onRetry={() => feed.current?.retry()} />}
-            {id === current && !view && !error && <p role="status">Loading the match…</p>}
-            {view && contents[id](view)}
+            {id === current && !shown && !error && <p role="status">Loading the match…</p>}
+            {WORKS_OFFLINE.includes(id) ? (
+              <>
+                {isOffline && !shown && error && <p>No match is saved on this device yet. Following one here saves it.</p>}
+                {shown && contents[id](shown)}
+              </>
+            ) : (
+              <>
+                {isOffline && (
+                  <p className="needs">
+                    {TITLES[id]} needs a connection.
+                    {view && id !== 'replay' && ' Anything you typed stays here, and nothing is sent later by itself.'}
+                  </p>
+                )}
+                {/* It stays on the page while the connection is away, and so does what is typed. */}
+                {view && contents[id](view)}
+              </>
+            )}
           </View>
         ))}
       </main>

@@ -146,8 +146,9 @@ it('changes views without a new connection, a reload or losing anything typed', 
   page.on('websocket', (socket) => sockets.push(socket.url()));
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
-    // Points are loaded again after each over, whatever is on screen.
-    if (!/\/(predictions|leaderboard)$/.test(pathname)) requests.push(pathname);
+    // Points are loaded again after each over, whatever is on screen. The tab's icon is looked up
+    // at every change of address, but comes from the browser's cache.
+    if (!/\/(predictions|leaderboard|icon\.svg)$/.test(pathname)) requests.push(pathname);
     if (request.resourceType() === 'script') scripts.push(pathname);
   });
   await page.reload();

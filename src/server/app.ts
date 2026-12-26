@@ -337,8 +337,25 @@ export function buildApp(options: AppOptions): FastifyInstance {
   );
 
   // The build puts a compressed copy next to each JS and CSS file.
-  if (webRoot) app.register(fastifyStatic, { root: webRoot, preCompressed: true });
+  if (webRoot) {
+    app.register(fastifyStatic, {
+      root: webRoot,
+      preCompressed: true,
+      setHeaders(reply, path) {
+        reply.header('Cache-Control', cacheControlOf(path.slice(webRoot.length)));
+      },
+    });
+  }
   return app;
+}
+
+function cacheControlOf(path: string): string {
+  // These names change with their contents.
+  if (/[\\/]assets[\\/]/.test(path)) return 'public, max-age=31536000, immutable';
+  // Without this, the browser asks for the tab's icon again at every change of view.
+  if (/\.(png|svg)$/.test(path)) return 'public, max-age=86400';
+  // Checked each time, so that a new page or service worker is never hidden by an old copy.
+  return 'no-cache';
 }
 
 /** Balls after some later seq. There can still be very many, so they are read and sent in blocks. */

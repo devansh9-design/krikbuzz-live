@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { announcementOf } from './announcement.js';
 import type { FeedState, FeedView } from './feed.js';
+import { savedText } from './connection.js';
 import { VIEWS, type ViewId } from './views.js';
 
 /** The live score and the way to every view. It stays on screen whatever is below. */
-export function Pinned({ feed: { view, connection, error }, current }: { feed: FeedState; current: ViewId }) {
+export function Pinned({ feed: { view: live, connection, error }, shown, savedAt, current }: {
+  feed: FeedState;
+  /** The live match, or a saved one while there is no live one. */
+  shown: FeedView | null;
+  /** When the score on screen was saved. Null unless it is only a saved one. */
+  savedAt: number | null;
+  current: ViewId;
+}) {
+  const isSaved = savedAt !== null;
   return (
     <div className="pinned">
       <section aria-label="Live score" className="now">
-        {view ? <Score view={view} /> : <p className="batting">{error ? 'No score yet' : 'Loading the score…'}</p>}
-        <p role="status" className={`connection ${connection ?? ''}`}>
-          {connection === 'live' && 'Live'}
-          {connection === 'reconnecting' && 'Reconnecting…'}
+        {shown ? <Score view={shown} isSaved={isSaved} /> : <p className="batting">{error ? 'No score yet' : 'Loading the score…'}</p>}
+        <p role="status" className={`connection ${isSaved ? 'offline' : (connection ?? '')}`}>
+          {isSaved && `Offline: saved at ${savedText(savedAt)}`}
+          {!isSaved && connection === 'live' && 'Live'}
+          {!isSaved && connection === 'reconnecting' && 'Reconnecting…'}
         </p>
       </section>
       <nav aria-label="Views">
@@ -25,13 +35,14 @@ export function Pinned({ feed: { view, connection, error }, current }: { feed: F
           ))}
         </ul>
       </nav>
-      <Announcer view={view} />
+      {/* Saved balls aren't news. */}
+      <Announcer view={live} />
     </div>
   );
 }
 
 /** Not a live region, because it changes with every ball. */
-function Score({ view: { match, latest } }: { view: FeedView }) {
+function Score({ view: { match, latest }, isSaved }: { view: FeedView; isSaved: boolean }) {
   return (
     <>
       <p className="total">
@@ -42,7 +53,7 @@ function Score({ view: { match, latest } }: { view: FeedView }) {
       </p>
       <p className="batting">
         {latest?.result
-          ? `${latest.result}. The next match is starting.`
+          ? `${latest.result}.${isSaved ? '' : ' The next match is starting.'}`
           : `${match.battingTeam}${match.target === null ? '' : `, target ${match.target}`}`}
       </p>
     </>

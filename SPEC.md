@@ -118,7 +118,7 @@ If the service sleeps, the match pauses, the next visitor waits about a minute, 
 | 5 | Live feed and data model | 12 |
 | 6 | Auth and roles | 10 |
 | 6 | Fan chat | 10 |
-| 8 | **One bonus:** offline scorecard (PWA) [Y] | up to 30 |
+| 8 | **One bonus:** offline scorecard (PWA) [Y]. **In progress**, see 3.14 | up to 30 |
 
 Points decide where extra effort goes. Build order follows dependencies, so auth and the live feed come first. The bonus starts only when every mandatory item works on the live link. **G1 and G2 are not planned** [Y].
 
@@ -571,6 +571,23 @@ The app is designed for phones first, with Live, Replay, Scorecard, Predict, Cha
 
 `.env.example` lists all of these with empty secrets. Real values never enter the repo.
 
+### 3.14 Offline scorecard [Y]
+
+**Status: built and tested locally** (26 Dec). Not yet checked on the live link or a real phone.
+
+After one visit with a connection, the scorecard opens without one, always marked as saved.
+
+- **App files:** a service worker keeps only the built files, in one cache for each version. It never handles API requests, logins or the WebSocket. The page is loaded from the network first; the saved copy opens only if that fails, takes over 4 s, or brings a page that isn't ours. A new version removes the old one's files.
+- **Matches:** IndexedDB holds the balls and details of the current match, written at most once every 3 s, and of the match that ended just before it. Every write replaces both, so nothing older is left. A match never followed on this device is loaded once from `GET .../balls`.
+- **On screen:** without a live match, the saved one stands in for it in Live and Scorecard, with "Offline: saved at" and the time. This happens at once if the device is offline or a request fails, after 3 s while the page loads, and after 10 s of reconnecting. The other views say that they need a connection.
+- **Nothing is queued:** no message, question or prediction is ever sent later by itself.
+- **Reconnecting:** as in 3.5. The page also reacts when the device says that it has lost or regained its connection.
+- **Storage that is blocked or full** changes nothing on the live site.
+
+**Cache headers:** files in `/assets/` have names that change with their contents, so they are `immutable` for a year. Icons are kept for a day. Everything else is `no-cache`.
+
+Not included: push notifications, background sync, offline chat and install prompts.
+
 ---
 
 ## 4. Database schema
@@ -842,6 +859,7 @@ Rules get unit tests; the pipeline and locking are tested against real Postgres.
 | Simulator | Same seed gives the same match; different seeds differ; 1,000 matches finish legally and meet the accuracy target; extreme chases stay within limits; no real player names |
 | Restart | Server stopped mid-over and at a match change: the rebuilt state equals the uninterrupted one. Two servers at once: one continuous stream. Free plan: wakes and resumes after sleeping |
 | Backup and restore | A restore from the incremental files matches the live database, including after a skipped day, a failed export and late AI lines; restoring an older backup never lowers `seq` |
+| Offline scorecard | In a real browser: after an offline reload the scorecard matches the server's; first visit offline; a server that is waking up; reconnecting with no ball missing or repeated; an update replaces the old version; blocked and full storage; no token or API reply in any cache; axe offline |
 | Interface | 360 px and desktop widths, keyboard only, automated accessibility check, one real phone |
 
 ### Evidence required

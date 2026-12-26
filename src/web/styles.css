@@ -239,6 +239,17 @@ footer a {
   color: var(--on-danger);
 }
 
+/* Longer than the others, so it has a line of its own. */
+.connection.offline {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  justify-self: start;
+  padding: 0 8px;
+  border: 1px solid var(--notice);
+  border-radius: 4px;
+  color: var(--notice);
+}
+
 nav {
   margin: 4px -16px 0;
 }
@@ -532,6 +543,25 @@ dt {
 /* The longest, "Innings 2, over 20", must fit at 360 px. */
 .controls form {
   grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* ---- Offline, and the two matches of the scorecard */
+
+.needs {
+  padding: 8px 12px;
+  border-left: 4px solid var(--notice);
+  background: var(--surface);
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button.other[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 /* ---- Tables */

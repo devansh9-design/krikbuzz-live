@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the page with its six views and login form, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the page with its six views, login form and offline scorecard, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -166,6 +166,15 @@ After a reconnect, the feed recovers from its own last `seq`, and the replay rer
 - **Focus** moves to the new view's heading. The page's one announcement line (`src/web/announcement.ts`) changes only for wickets and results.
 - **Colours** are CSS variables in one place, with a second set for dark devices.
 
+## How the page works without a connection
+
+- **The service worker** (`src/web/sw.js`) keeps the built files, and nothing else. The build fills in their names and a version made from their contents (`vite.config.ts`), so any change makes a new version. A new version is installed only if the server already serves it, because during a deployment the old server can still answer.
+- **Network first for the page.** The host may answer with its own "starting" page while the server wakes up, so the service worker recognises ours by its `application-name`.
+- **Two matches in IndexedDB** (`src/web/storage.ts`), written in one transaction, so they are both new or both old. `src/web/saved.ts` decides what to keep. It only listens to the live feed, so its failures can't reach that feed.
+- **The match before the current one** is recognised by its last `seq`, which must be one below the current match's first. So a copy from before a database restore is never offered.
+- **One set of components.** A saved match has the same shape as the live one, so Live and Scorecard draw both. `src/web/connection.ts` decides when the saved one stands in.
+- **Lost connections are noticed sooner.** The feed now drops its socket when the device says that it is offline. Before, a phone could go on showing "Live", because nothing had closed the socket.
+
 ## Accounts and roles
 
 - **Passwords** are hashed with Argon2id, one at a time and on another thread, so a burst of sign-ups can't hold up a ball.
@@ -216,6 +225,8 @@ A **match cycle** is one complete T20 match inside the permanent `demo` match ce
 | Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target of 95% within 40 s was **missed** on the live link on 26 Dec: 83.0% |
 | Replay runs only in the browser | One fan's replay can't affect another | The browser must load the older balls |
 | Six views in one page, no router | Switching is instant and loses nothing | Every view is rendered, even when hidden |
+| The page comes from the network first, with a saved copy after 4 s | A new deployment shows at once | On a very slow connection, the old version can open once more |
+| Whole matches saved every 3 s, not single balls | One simple write that is all or nothing | About 100 KB is rewritten each time |
 | Everything free | No cost | The server can sleep or restart, and AI coverage of every ball isn't guaranteed |
 
 ## What breaks first at 100,000 fans

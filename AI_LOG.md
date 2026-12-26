@@ -1254,3 +1254,49 @@ The full-size check on Render (241,920 balls) is still "Not run": the live histo
 | Load test: missing, repeated or out-of-order balls | 0 of 119 | 0 |
 | Load test: first to last client | 326 ms at most | 1 s |
 | Load test: longest gap between balls | 2.72 s | 3 s |
+
+## 26 Dec 2026, offline scorecard
+
+**Prompt**
+
+````text
+I checked the live site on my phone on 26 Dec and it passed. Mark M7 "Done" in README with that date.
+
+Read SPEC.md section 2 (bonus) and 3.12, then src/web, vite.config.ts and how the server sends static files.
+
+Build only this: I open the site once, lose my connection, open it again → the scorecard still shows, clearly marked as saved.
+
+1. A web app manifest and simple original icons, so the site can be installed on a phone. No plugins or new runtime packages.
+2. A small service worker that keeps only the app's own files. Never cache API responses, tokens or the WebSocket. Load the page from the network first, so a new deployment is never hidden by an old copy, and remove old files after an update.
+3. Save the current match's balls and details in IndexedDB as they arrive, at most once every few seconds. Also keep the last finished match. Delete anything older.
+4. Offline, or while the server is waking up: show the saved score and full scorecard with "Offline: saved at 14:32". Never call it live. Let me switch between the two saved matches. Also offer the last finished match's scorecard when online.
+5. Predict, Chat, Ask and Replay say they need a connection, and keep any typed text. Never queue an action to send later.
+6. When the connection returns, go live without a refresh, with no ball missing or repeated.
+7. If storage is blocked or full, the live site works exactly as before.
+
+DO NOT BUILD: push notifications, background sync, offline chat or install pop-ups. No server changes beyond serving the new files with correct types and cache headers.
+
+TESTS, in the real browser: load, go offline, reload, and the scorecard matches the server's; reconnect; first visit while offline; an update replacing the old version; blocked storage; no token or API reply in any cache; axe on the offline page.
+
+FINISH: full suite and the build. Update SPEC, README, ARCHITECTURE and AI_LOG. Mark the bonus "In progress". Don't commit or push. Short summary only, with what to check on my phone.
+````
+
+**Response**
+
+The offline scorecard works locally: open the site once, lose the connection, open it again, and the score and full scorecard appear with "Offline: saved at 14:32". All 1,024 tests and the build pass. M7 is marked "Done" (26 Dec) and the bonus "In progress". Nothing is committed or live.
+
+- **Tested in a real browser:** everything on your list, plus full storage and a server that is still waking up. The offline scorecards of both matches equal the server's.
+- **Two scorecards:** "Current match" and "Last finished match", online too. If your device didn't follow the last finished match, the page downloads it once.
+- **Live label fixed:** the page now drops its connection as soon as the phone says it is offline. Before, it could go on showing "Live" for a while.
+
+**Worth knowing**
+- **An old version can still show in one case:** if the server takes over 4 s to answer, the saved page opens instead. Without that, you would wait for the server to wake up. The new version comes the next time the page loads normally.
+- **The last ball or two may be missing offline,** because the match is saved every 3 s.
+- **A first visit without a connection** shows the browser's own error page, which no site can change.
+
+**Check on your phone, once it's deployed**
+1. Open the site and wait 10 seconds. Turn on airplane mode, close the page and open it again. Do you see the saved score, and does "Last finished match" work?
+2. Turn airplane mode off. Does it go live without a refresh?
+3. Type a chat message without sending it, then turn airplane mode on and off. Is the text still there, and was nothing sent?
+4. Install it from the browser's menu (on iPhone: Share, then Add to Home Screen). Is the icon right? Open the installed app once online, then repeat step 1 in it.
+5. Open the site after it has been idle for 15 minutes or more. Does the saved score show while the server wakes up?

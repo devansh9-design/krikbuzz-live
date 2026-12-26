@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
@@ -14,7 +17,7 @@ const PREDICTIONS = ['predictions', 'scoring', 'results', 'over-results', 'predi
   (name) => `tests/${name}.test.ts`,
 );
 /** Opens a real browser, which needs much of the computer. */
-const INTERFACE = ['tests/interface.test.ts', 'tests/history.test.ts'];
+const INTERFACE = ['tests/interface.test.ts', 'tests/history.test.ts', 'tests/offline.test.ts'];
 /** One part of the tests. Parts run one after another, and the files of each part together. */
 const part = (name: string, groupOrder: number, include: string[], exclude: string[] = []) => ({
   extends: true as const,
@@ -36,9 +39,29 @@ const compressedCopies = (): Plugin => ({
   },
 });
 
+/** Writes the service worker with the names of all built files, and a version that changes with any of them. */
+const serviceWorker = (): Plugin => ({
+  name: 'service-worker',
+  apply: 'build',
+  async writeBundle({ dir }) {
+    const source = await readFile(new URL('src/web/sw.js', import.meta.url), 'utf8');
+    const names = (await readdir(dir!, { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile() && !/\.(gz|br)$/.test(entry.name) && entry.name !== 'sw.js')
+      .map((entry) => join(entry.parentPath, entry.name).slice(dir!.length + 1).replaceAll('\\', '/'))
+      .sort();
+    const hash = createHash('sha256').update(source);
+    for (const name of names) hash.update(name).update(await readFile(join(dir!, name)));
+    const files = names.map((name) => (name === 'index.html' ? '/' : `/${name}`));
+    await writeFile(
+      join(dir!, 'sw.js'),
+      source.replace("'__FILES__'", JSON.stringify(files)).replace('__VERSION__', hash.digest('hex').slice(0, 12)),
+    );
+  },
+});
+
 export default defineConfig({
   root: 'src/web',
-  plugins: [react(), compressedCopies()],
+  plugins: [react(), compressedCopies(), serviceWorker()],
   build: { outDir: '../../dist/web', emptyOutDir: true },
   // Each test process uses its own database schema, so the files can run at the same time.
   test: {

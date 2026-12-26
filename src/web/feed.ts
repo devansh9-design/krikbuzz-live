@@ -56,6 +56,11 @@ export interface FeedOptions {
 export interface Feed {
   /** After an error, tries again now instead of waiting. */
   retry(): void;
+  /**
+   * What the device says about its connection. Without this, a phone that has lost it can go on
+   * showing "Live" for minutes, because nothing closes the socket.
+   */
+  setOnline(isOnline: boolean): void;
   stop(): void;
 }
 
@@ -79,6 +84,8 @@ export function startFeed(options: FeedOptions): Feed {
   let socket: WebSocket | null = null;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Between two attempts to connect. */
+  let isWaiting = false;
   /** The load that failed and is waiting to be repeated. */
   let failedLoad: (() => void) | null = null;
   let detailsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -155,6 +162,8 @@ export function startFeed(options: FeedOptions): Feed {
   }
 
   function connect(): void {
+    clearTimeout(timer);
+    isWaiting = false;
     const url = new URL('/ws', origin);
     url.protocol = url.protocol.replace('http', 'ws');
     url.searchParams.set('matchId', match!.id);
@@ -189,6 +198,7 @@ export function startFeed(options: FeedOptions): Feed {
     old?.close();
     wasLost = true;
     show({ connection: 'reconnecting' });
+    isWaiting = true;
     timer = setTimeout(connect, delay(failures++));
   }
 
@@ -254,6 +264,14 @@ export function startFeed(options: FeedOptions): Feed {
   return {
     retry() {
       failedLoad?.();
+    },
+    setOnline(isOnline) {
+      if (stopped) return;
+      // If the device is wrong, the next attempt connects as usual.
+      if (!isOnline) {
+        if (socket) reconnect();
+      } else if (isWaiting) connect();
+      else failedLoad?.();
     },
     stop() {
       stopped = true;

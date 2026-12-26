@@ -1,10 +1,51 @@
 import { useMemo, type ReactNode } from 'react';
 import { scorecardOf, type Extras, type InningsCard } from '../shared/scorecard.js';
+import { savedText } from './connection.js';
 import type { FeedView } from './feed.js';
+import { viewOfSaved } from './saved.js';
+import type { SavedMatch } from './storage.js';
 
 const NAMES = { 1: 'First innings', 2: 'Second innings' } as const;
 
-export function Scorecard({ view: { match, balls } }: { view: FeedView }) {
+export type Choice = 'current' | 'finished';
+
+/** The current match's scorecard, or the last finished one's. */
+export function Scorecards({ view, savedAt, finished, chosen, onChoose }: {
+  view: FeedView;
+  /** Null when `view` is live. */
+  savedAt: number | null;
+  finished: SavedMatch | null;
+  chosen: Choice;
+  onChoose(choice: Choice): void;
+}) {
+  const past = chosen === 'finished' ? finished : null;
+  const { match, latest } = past ? viewOfSaved(past) : view;
+  const at = past && savedAt !== null ? past.savedAt : savedAt;
+  return (
+    <>
+      {finished && (
+        <div className="choice" role="group" aria-label="Match">
+          {([['current', 'Current match'], ['finished', 'Last finished match']] as const).map(([id, name]) => (
+            <button key={id} type="button" className="other" aria-pressed={(past ? 'finished' : 'current') === id} onClick={() => onChoose(id)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div>
+        <h3>
+          {match.team1} v {match.team2}
+        </h3>
+        {match.venue && <p className="muted">{match.venue}</p>}
+        {latest?.result && <p>{latest.result}</p>}
+        {at !== null && <p className="label">Offline: saved at {savedText(at)}</p>}
+      </div>
+      <Scorecard view={past ? viewOfSaved(past) : view} />
+    </>
+  );
+}
+
+function Scorecard({ view: { match, balls } }: { view: FeedView }) {
   const cards = useMemo(() => scorecardOf(balls), [balls]);
   if (cards.length === 0) return <p>No ball has been bowled in this match yet. The scorecard starts with the first one.</p>;
   return (

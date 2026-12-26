@@ -6,6 +6,7 @@ import { addBall, newScoreboard, scoreFields, type ScoreFields } from '../shared
 import type { Ball, CommentaryEvent, Match } from '../shared/types.js';
 import { getBallsAfter, messageOf } from './api.js';
 import { SHOWN_BALLS, withLine } from './commentary-feed.js';
+import { getMatchBefore } from './earlier.js';
 
 export const SPEEDS = [1, 2, 5, 10] as const;
 export type Speed = (typeof SPEEDS)[number];
@@ -186,21 +187,10 @@ export function startReplay(options: ReplayOptions): Replay {
     if (position === 0) begin();
   });
 
-  /** Reads backwards from this match's first ball until the end of the match before the last one. */
   const loadEarlier = () => run('earlier', async () => {
-    let found: Ball[] = [];
-    let since = startSeq - 1;
-    let end = -1;
-    while (since > 0 && end < 0) {
-      const from = Math.max(0, since - pageSize);
-      const page = await getBallsAfter(origin, match.id, from, since - from);
-      if (stopped) return;
-      found = [...page, ...found];
-      since = from;
-      // The newest ball found is the last one of the match that is wanted.
-      end = found.slice(0, -1).map((ball) => ball.result !== null).lastIndexOf(true);
-    }
-    balls = found.slice(end + 1);
+    const found = await getMatchBefore(origin, match.id, startSeq, pageSize);
+    if (stopped) return;
+    balls = found;
     startSeq = balls[0]?.seq ?? startSeq;
     lines.forEach(setLine);
     begin();
