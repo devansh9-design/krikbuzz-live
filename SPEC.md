@@ -44,7 +44,7 @@ Decided on 24 Dec 2026, on the free plan in Singapore. It avoids Render's 30-day
 
 ### Zero-cost rule [Y]
 
-- No payment method is added to Render, and no billing account is linked to the Gemini project. Going over a limit then causes a refusal or suspension, never a charge.
+- No payment method is added to Render, and no billing account is linked to the Gemini project (both confirmed on 26 Dec). Going over a limit then causes a refusal or suspension, never a charge.
 - Every dependency must be free to use. A feature that would need payment is reduced or reported as a limitation.
 
 ### Mandatory requirements that free plans can't guarantee
@@ -118,7 +118,7 @@ If the service sleeps, the match pauses, the next visitor waits about a minute, 
 | 5 | Live feed and data model | 12 |
 | 6 | Auth and roles | 10 |
 | 6 | Fan chat | 10 |
-| 8 | **One bonus:** offline scorecard (PWA) [Y]. **In progress**, see 3.14 | up to 30 |
+| 8 | **One bonus:** offline scorecard (PWA) [Y]. **Done**, see 3.14 | up to 30 |
 
 Points decide where extra effort goes. Build order follows dependencies, so auth and the live feed come first. The bonus starts only when every mandatory item works on the live link. **G1 and G2 are not planned** [Y].
 
@@ -573,7 +573,7 @@ The app is designed for phones first, with Live, Replay, Scorecard, Predict, Cha
 
 ### 3.14 Offline scorecard [Y]
 
-**Status: built and tested locally** (26 Dec). Not yet checked on the live link or a real phone.
+**Status: done.** Checked on a real phone on the live link on 26 Dec.
 
 After one visit with a connection, the scorecard opens without one, always marked as saved.
 
@@ -812,7 +812,7 @@ Read each day's code and note what broke, because the walkthrough asks about bot
 | Four days of work, with 25 and 26 Dec carrying the most | Cut only if the deadline forces it, in the order decided in O3 |
 | **50 clients request `since=0` after days of history** | The contract is met, but it is slow and could use up the month's bandwidth (3.5). Start fresh at submission, measure compression, and ask the organisers which `since` their test uses |
 | **Free hosting sleeps, restarts or is too slow** | No free fix is guaranteed. Load test on 24 Dec, and report the result |
-| **Supabase pauses the project, or it is lost** | A running match keeps it active. Our own daily backups, **untested until a restore passes** |
+| **Supabase pauses the project, or it is lost** | A running match keeps it active. Our own daily backups. A restore to a PC passed on 26 Dec. Moving a backup to a new live database is **not rehearsed** |
 | **Other services use up the shared Render hours** | Suspend those chosen in O2; check hours weekly |
 | Database reaches its storage limit | Warning at 400 MB, then a decision. No automatic deletion |
 | **The free Gemini quota is too small for every ball** | Larger batches if the trial allows; otherwise a growing queue, reported as an unmet requirement (3.11) |
@@ -884,12 +884,12 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 - [x] No secrets in the repo or its history
 - [ ] Live link works in a private window, on a phone and after 30 idle minutes
 - [ ] Contract and 50-client tests pass on the live link
-- [ ] README: setup, `.env.example`, fan test login, feature status, AI usage log
+- [x] README: setup, `.env.example`, fan test login, feature status, AI usage log
 - [x] ARCHITECTURE.md: diagram, data model, trade-offs
 - [x] Cricsheet credit in place
 - [ ] Admin login sent privately
 - [ ] Three-line description
-- [ ] No payment method on Render and no billing on the Gemini project
+- [x] No payment method on Render and no billing on the Gemini project
 - [ ] README states every limitation in section 1, with measured results
 - [ ] Account limits in section 1 filled in
 - [x] A restore from the routine backups passed

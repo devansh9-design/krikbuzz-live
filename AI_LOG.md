@@ -1417,4 +1417,34 @@ All three live checks passed, and the docs are finished and pushed. Gemini keeps
 - **M5** stays "In progress" because a slow Gemini leaves some messages to the local rules.
 - **SPEC section 9:** I ticked 6 more items: public repo with commits on each build day, no secrets in the repo or its history, ARCHITECTURE, restore from backups, commentary measured live, and the AI notice in chat. The README item stays open, because the fan test login is still missing.
 - **README fix:** it said that Git ignores `supabase-ca.crt`. The file is in the repo, which is safe, because it is Supabase's public certificate.
-- **Commentary is slower until about 12:30 IST tomorrow.** Today's 128 Gemini requests for watched matches are used up, partly by my load tests. AI lines now arrive every 20 minutes, with automatic ones shown meanwhile.
+- **Commentary is slower until about 13:30 IST tomorrow.** (Corrected: this first said 12:30.) Today's 128 Gemini requests for watched matches are used up, partly by my load tests. AI lines now arrive every 20 minutes, with automatic ones shown meanwhile.
+
+## 26 Dec 2026, fan login, bonus done and doc corrections
+
+**Prompt**
+
+````text
+The live database was reset on 26 Dec. Don't change any code.
+- README "Test logins": Fan is judge@example.com / Judge123$.
+- The offline scorecard passed on my phone on 26 Dec. Mark the bonus "Done".
+- Render has no payment method, and the Gemini project has no billing account.
+- O2: I will [suspend all five other Render services / keep these running: names] from 1 to 31 January.
+- AI_LOG says the Gemini quota resets at 12:30 IST. It is 13:30 IST. Correct it.
+- SPEC section 7: a local restore has now been tested, so replace "untested until a restore passes".
+Tick only the matching items in SPEC section 9. Update AI_LOG, commit and push. Show me git status.
+````
+
+**Response**
+
+Everything is updated and pushed except O2: your message still had both choices in brackets, so I left it open and unticked.
+
+- **Fan login:** it's in the README. In a backup of the reset database, the account exists as a fan and the password matches. I didn't log in with it on the live site.
+- **Bonus:** marked "Done" in README and SPEC.
+- **SPEC section 7:** it now says that a restore to a PC passed on 26 Dec, and that moving a backup to a new live database is not rehearsed.
+- **SPEC section 9:** I ticked 2 items: the README item, now that it has the fan login, and no payment method or billing.
+- **Quota time:** corrected to 13:30 IST in AI_LOG, with a note that it first said 12:30.
+- **The reset:** I added a line to the README saying that the earlier checks were made before it, so their ball numbers no longer match. The restore result is also from before it. A backup of the new database worked.
+
+No code changed, so I didn't run the test suite.
+
+For O2, will you suspend all five other Render services from 1 to 31 January, or keep some running, and which?

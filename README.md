@@ -2,9 +2,9 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: all mandatory features are built and on the live link.** M3 and M5 are still in progress, for the reasons in the table below, and so is the offline scorecard bonus. Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay. Watching never needs a login.
+**Status: all mandatory features are built and on the live link.** M3 and M5 are still in progress, for the reasons in the table below. The offline scorecard bonus is done. Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay. Watching never needs a login.
 
-**Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute.
+**Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute. The live database was reset on 26 Dec 2026, after the checks described below, so their ball numbers no longer match the live match.
 
 ## Documents
 
@@ -28,7 +28,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). On the live link on 26 Dec 2026, abuse was always blocked and the sixth message refused. Replies [missed the 2.5 s target](#how-chat-is-checked) in one of the last two runs |
 | M6 AI commentary and Ask the match | **Done.** On the live link on 26 Dec 2026, 18,395 of 18,397 balls over an hour old had an AI line (99.99%). The other 2 kept a fallback after 5 rejections. While watched, 95.7% of lines came within 40 s without a backlog ([target 95%](#commentary-on-the-live-link)). In that run Render restarted the server, which stopped play for 85 s, so `test:commentary` failed on the gap between balls. [Ask the match](#how-ask-the-match-works) passed `test:ask` |
 | M7 Mobile interface and accessibility | **Done.** [Six views, a scorecard and accessibility checks](#how-the-page-works). Checked on a real phone on the live link on 26 Dec 2026 |
-| Bonus: offline scorecard | In progress: [it works locally](#how-the-offline-scorecard-works). Left: a check on the live link and on a real phone |
+| Bonus: offline scorecard | **Done.** [Saved on the device](#how-the-offline-scorecard-works). Checked on a real phone on the live link on 26 Dec 2026 |
 | G1 Redis scaling, G2 innings summary | Not planned |
 
 ## Setup
@@ -631,7 +631,7 @@ Each ball's row is written again when it is reserved and when its line is saved,
 
 | Role | Login |
 |---|---|
-| Fan | Added after deployment |
+| Fan | `judge@example.com` / `Judge123$` |
 | Admin | Sent privately with the submission, never stored in this repo |
 
 ## Known limitations
