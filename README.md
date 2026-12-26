@@ -122,6 +122,12 @@ To measure full downloads, after `npm run build`. It fills its own schema in the
 npm run test:history
 ```
 
+To measure 50 clients that ask for the whole history over the WebSocket at once, also after `npm run build`. 1 day of balls takes under a minute, and 7 days (`-- 241920`) about 3:
+
+```powershell
+npm run test:catch-up
+```
+
 ### Environment variables
 
 | Variable | Status | Purpose |
@@ -534,6 +540,22 @@ That is about a tenth of the 241,920 balls in SPEC section 8, so the check at fu
 - **A slow query was found this way.** At the end of each over the server read every ball ever stored, which held up the ball by 0.9 s at this size. It now reads only the current match's.
 - **Nothing of this size has been run on Render,** which has 0.1 CPU: 18 s of CPU would take about 3 minutes there, or more if that CPU is slower.
 
+## Catching up over the WebSocket
+
+**Local result only,** on 26 Dec 2026, with `npm run test:catch-up`: 50 clients asked for everything at once with `since=0`, while 50 others followed the match, with a ball every 0.5 s. Node's heap was limited to 256 MB.
+
+| Check | 34,560 balls (1 day) | 241,920 balls (7 days) | Limit |
+|---|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 | 0 |
+| Times each ball was read from the database | 1 | 1 | |
+| Slowest live ball for the 50 followers | 54 ms | 69 ms | 1 s |
+| Highest server memory | 216 MB | 233 MB | 400 MB |
+| Time for all 50 to catch up | 17.4 s | 120.7 s | |
+| Server CPU | 17.3 s | 120.0 s | |
+| Sent in all | 0.96 GB | 6.71 GB | |
+
+**Not run on Render.** With 0.1 CPU it would take at least ten times as long, and one 7-day run would send more than a month's 5 GB.
+
 ## Visitor addresses
 
 The login limit needs the visitor's real address. Checked on 25 Dec 2026:
@@ -586,7 +608,7 @@ In this build:
 - An earlier match's replay doesn't show the venue, because balls don't carry it. The teams are listed in batting order.
 - Replay has no button for the next match, only for the one before and the current one.
 - The scorecard covers the current match and the last finished one. Older ones can only be seen in Replay.
-- Clients catching up over the WebSocket each read history from the database, uncompressed. The compressed blocks serve only `GET .../balls`.
+- Over the WebSocket, history is shared between clients but sent uncompressed, so `since=0` uses far more bandwidth than a download with `GET .../balls`.
 - Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.
 - The word list can't know every insult or spelling. Words that also have an ordinary meaning, such as "kutta" (a dog), are left to Gemini, so they pass when it can't answer. All swear words on the list are blocked, even in friendly use.
 - Emails and phone numbers are replaced before text goes to Gemini, but unusual ways of writing them can be missed. The page asks fans not to share any.

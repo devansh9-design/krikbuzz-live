@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { BlockOptions } from '../src/server/blocks.js';
 import { openCommentaryStore } from '../src/server/commentary-store.js';
-import { openHistories, openHistory, type Histories, type History, type HistoryOptions } from '../src/server/history.js';
+import { openHistories, openHistory, type Histories, type History } from '../src/server/history.js';
 import { createLimit } from '../src/server/limit.js';
 import { openStore, type MatchStore } from '../src/server/store.js';
 import type { Ball, BallsResponse } from '../src/shared/types.js';
@@ -32,7 +33,7 @@ afterEach(async () => {
 afterAll(() => pool.end());
 
 /** A server whose blocks are kept at once, unless the options say otherwise. */
-async function start(source: MatchStore = store, options: HistoryOptions = { keepAfterMs: 0 }, histories?: Histories) {
+async function start(source: MatchStore = store, options: BlockOptions = { keepAfterMs: 0 }, histories?: Histories) {
   const reads: number[] = [];
   const counting: MatchStore = {
     ...source,

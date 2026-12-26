@@ -5,13 +5,13 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Ball, ChatEvent, ChatMessage, CommentaryEvent, MatchId, OverResult } from '../shared/types.js';
 import { isMatchId, wholeNumber } from './app.js';
+import { openCatchUps, type CatchUps } from './catch-up.js';
 import { createLimit, type Limit } from './limit.js';
 import type { MatchStores } from './store.js';
 import { backoff, sleep } from './wait.js';
 
 export const CLOSE = { invalidSince: 4400, unknownMatch: 4404, stopping: 1001 } as const;
 
-const HISTORY_BLOCK = 500;
 const MAX_QUEUE = 1000;
 /** Clients never need to send anything, so this only stops large messages being read. */
 const MAX_CLIENT_MESSAGE_BYTES = 1024;
@@ -77,19 +77,30 @@ export interface HubOptions {
   onError(error: unknown, message: string): void;
   /** Shared with everything else that isn't a ball. */
   limit?: Limit;
+  /** Stored balls for clients that catch up. Someone must tell it about changed lines. */
+  catchUps?: CatchUps;
   /** Called with the number of open connections to a match centre each time it changes. */
   onWatching?(matchId: MatchId, connections: number): void;
   pingMs?: number;
 }
 
 export function createHub({
-  stores, onError, limit: readHistory = createLimit(), onWatching, pingMs = PING_MS,
+  stores, onError, limit: readHistory = createLimit(), catchUps = openCatchUps(stores, readHistory), onWatching, pingMs = PING_MS,
 }: HubOptions): Hub {
   // No compression, on purpose: ws would compress each ball again for every client, on a server
   // with 0.1 CPU, and a ball alone is too small to shrink much (SPEC 3.5).
   const server = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES, perMessageDeflate: false });
   const clients = new Set<Client>();
+  /** The last seq published to each match centre by this server. */
+  const published: Partial<Record<MatchId, number>> = {};
   let closing = false;
+  let lastTurn = Promise.resolve();
+
+  /**
+   * Clients that share a block get it at the same moment. They send it one at a time, with room
+   * between them for a live ball.
+   */
+  const nextTurn = () => (lastTurn = lastTurn.then(() => new Promise((resolve) => setImmediate(resolve))));
 
   const isOpen = ({ socket }: Client) => socket.readyState === socket.OPEN;
 
@@ -162,6 +173,7 @@ export function createHub({
 
   function publish(matchId: MatchId, ball: Ball): Promise<number> {
     const queued = { seq: ball.seq, text: JSON.stringify(ball) };
+    published[matchId] = ball.seq;
     const taken: Promise<void>[] = [];
     for (const client of clients) {
       if (client.matchId !== matchId || !isOpen(client)) continue;
@@ -214,16 +226,18 @@ export function createHub({
 
         // publish() sets this again if the queue overflows during the read.
         client.needsHistory = false;
-        let balls: Ball[];
+        let found: Awaited<ReturnType<CatchUps[MatchId]['after']>>;
         try {
-          balls = await readHistory(() => store.getBalls(client.sent!, HISTORY_BLOCK));
+          found = await catchUps[client.matchId].after(client.sent!, published[client.matchId] ?? 0);
         } catch (error) {
           client.needsHistory = true;
           throw error;
         }
+        const { balls, hasMore } = found;
+        if (balls.length > 0) await nextTurn();
         if (!isOpen(client)) return;
-        for (const ball of balls) send(client, { seq: ball.seq, text: JSON.stringify(ball) });
-        if (balls.length === HISTORY_BLOCK) client.needsHistory = true;
+        for (const ball of balls) send(client, ball);
+        if (hasMore) client.needsHistory = true;
         if (gap && balls.length === 0 && !client.needsHistory && client.queue[0]) {
           // Nothing is stored in between, so the jump is real.
           client.sent = client.queue[0].seq - 1;

@@ -13,7 +13,9 @@ import {
 } from './commentary-worker.js';
 import type { AuthSettings } from './config.js';
 import { createHub } from './hub.js';
-import { openHistories, type HistoryOptions } from './history.js';
+import type { BlockOptions } from './blocks.js';
+import { openCatchUps } from './catch-up.js';
+import { openHistories } from './history.js';
 import { createLimit } from './limit.js';
 import { openPredictions } from './predictions.js';
 import { openStores } from './store.js';
@@ -32,8 +34,8 @@ export interface ServerOptions
   /** Default: this computer only. */
   host?: string;
   intervalMs: number;
-  /** Tests may keep the compressed blocks sooner. */
-  history?: HistoryOptions;
+  /** Tests may keep the blocks of stored balls sooner. */
+  history?: BlockOptions;
 }
 
 export interface RunningServer {
@@ -49,6 +51,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   // One limit for everything but the timers, so that the next ball never waits for a connection.
   const limit = createLimit();
   const histories = openHistories(stores, limit, history);
+  const catchUps = openCatchUps(stores, limit, history);
   const accounts = await openAccounts(pool, auth.jwtSecret, limit);
   const predictions = openPredictions(pool, limit);
   const timers: Partial<Record<MatchId, Timer>> = {};
@@ -79,7 +82,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   let worker: Worker | undefined;
   const connections = new Map<MatchId, number>();
   const hub = createHub({
-    stores, onError, limit,
+    stores, onError, limit, catchUps,
     onWatching(id, count) {
       connections.set(id, count);
       worker?.watching(id, count);
@@ -111,7 +114,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
     worker = startCommentaryWorker({
       store: openCommentaryStore(pool, limit, (keys, isCertain) => {
-        for (const { matchId, seq } of keys) histories[matchId].changed([seq], isCertain);
+        for (const { matchId, seq } of keys) {
+          histories[matchId].changed([seq], isCertain);
+          catchUps[matchId].changed([seq], isCertain);
+        }
       }),
       gemini: limits && { ai, limits },
       settings: commentary,

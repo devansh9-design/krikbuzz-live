@@ -127,6 +127,12 @@ The client connects with the last `seq` it received. The server then:
 
 Every ball is saved before it is broadcast, so it is in the history, the queue, or both. If it is in both, it is sent once. `since=0` works the same way, starting from the very first stored ball.
 
+**Clients that catch up together share the work** (`src/server/catch-up.ts`). Stored balls are read in blocks of 500 and turned into ready messages once, however many clients need them.
+
+- **At most 8 MB** of blocks are kept for each match centre, and the least recently used go first. The rules for keeping and dropping them are the same as for downloads (`src/server/blocks.ts`): a changed line drops its block, and nothing is kept for the first 3 minutes.
+- **The newest block isn't full yet.** A shared copy of it is used only if it reaches the last ball published before the client asked. Later balls are in that client's queue.
+- **Clients take turns.** A shared block is ready for all of them at the same moment, so they send it one after another, and a live ball can go out in between.
+
 Balls carry no score, so the page works it out from the current match's balls. The function it uses, in `src/shared/scoreboard.ts`, is also the one the server uses for the stored score, so there is one set of scoring rules.
 
 ## How the full history is downloaded
