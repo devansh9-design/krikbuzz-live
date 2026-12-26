@@ -21,8 +21,8 @@ A feature is marked **Done** only once its tests pass on the live link.
 | Feature | Status |
 |---|---|
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
-| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Left: calibrated scores (SPEC 3.9) and a compressed full history (SPEC 3.3) |
-| Replay (SPEC 3.6) | In progress: [built](#how-replay-works) and tested locally on 26 Dec 2026, not yet on the live link |
+| M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated) since 26 Dec, tested locally but not yet on the live link. Left: a compressed full history (SPEC 3.3) |
+| Replay (SPEC 3.6) | **Done.** [How it works](#how-replay-works). Checked on the live link on 26 Dec 2026: a replay at 10x, both commentary labels, the live score and Back to Live |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026 |
@@ -230,6 +230,33 @@ Choose **Replay** above the score. The current match plays again from its first 
 - **Earlier match** goes one match further back each time, as far as the very first. It asks for at most 300 balls at a time, and one request is normally enough for a match.
 - **Back to Live** shows the latest ball at once, because the live connection never closed. Replay always opens at the start of the current match again.
 - Balls in a replay aren't announced to screen readers. Loading, errors and the end are.
+
+## How the simulator was calibrated
+
+`scripts/calibrate.mjs` reads Cricsheet's IPL files and writes `src/server/calibration.ts`. It used **210 of the 219 matches of the 2024, 2025 and 2026 seasons**. Super overs, no-results, DLS and other shortened matches are left out. The table has the outcomes for each phase, dismissal types, runs from byes, and adjustments for batting type, bowling type, wickets in hand and required run rate.
+
+The average innings, from 1,000 simulated matches with fixed seeds:
+
+| Figure | Cricsheet | Simulated | Difference (limit 10%) |
+|---|---|---|---|
+| Total | 185.6 | 180.8 | -2.6% |
+| Wickets | 6.07 | 6.01 | -1.0% |
+| Boundaries | 24.95 | 24.31 | -2.6% |
+| Extras (runs) | 8.90 | 8.33 | -6.4% |
+
+How rare deliveries are counted is written at the top of the table's file. `npm test` repeats this comparison and needs no download.
+
+To make the table again, unpack [ipl_json.zip](https://cricsheet.org/downloads/ipl_json.zip) into `cricsheet-data/ipl_json`, which Git ignores. Newer files may change the seasons used. Then:
+
+```powershell
+npm run calibrate
+```
+
+To see the comparison, for each innings too:
+
+```powershell
+npm run build; npm run calibrate:check
+```
 
 ## Commentary on the live link
 
@@ -446,7 +473,8 @@ Each ball's row is written again when it is reserved and when its line is saved,
 In this build:
 
 - On the live link, a WebSocket with an invalid `since` or an unknown match stays open and silent for about 20 s and then ends with 1006, instead of closing with 4400 or 4404. It works locally. See [above](#load-test-live-link).
-- Delivery probabilities are placeholders, so scores aren't realistic. Player profiles and the required run rate don't affect them yet.
+- The simulator keeps to one kind of extra a ball: no runs off a no-ball, at most one run for a wide, and no runs with a wicket. Real matches have a few of each.
+- Cricsheet doesn't say who bowls spin, so the spin group is an estimate. Any bowler can also get a stumping, because dismissal types don't depend on the bowler.
 - When a match ends, its final score is on screen only until the next match's details arrive, usually a fraction of a second. The result stays until the next ball.
 - A page notices a lost connection only when the browser does. If a network fails silently, that can take a while.
 - An earlier match's replay doesn't show the venue, because balls don't carry it. The teams are listed in batting order.
@@ -484,4 +512,4 @@ The project uses only free services, so some requirements can't be guaranteed. S
 
 ## Credits
 
-Simulation to be calibrated with data from [Cricsheet](https://cricsheet.org), under the [Open Data Commons Attribution License](https://cricsheet.org/licensing/) (ODC-By 1.0). No Cricsheet data has been downloaded yet.
+Simulation calibrated with data from [Cricsheet](https://cricsheet.org), [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/). Only averages of groups are in this repo, in `src/server/calibration.ts`: no real match, team or player.

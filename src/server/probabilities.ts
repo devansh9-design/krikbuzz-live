@@ -1,13 +1,52 @@
-// PLACEHOLDER PROBABILITIES. These are hand-written guesses, not real statistics.
-// They will be replaced by the table calibrated from Cricsheet data (SPEC 3.9).
+// How the chance of each outcome is worked out from the table in calibration.ts (SPEC 3.9).
+// scripts/calibrate.mjs uses the same code to make that table, so the two can't drift apart.
 
 import type { DismissalKind } from '../shared/types.js';
 
-export type OutcomeName =
-  | '0' | '1' | '2' | '3' | '4' | '6'
-  | 'wicket' | 'wide' | 'no_ball' | 'bye' | 'leg_bye';
+export const OUTCOMES = ['0', '1', '2', '3', '4', '6', 'wicket', 'wide', 'no_ball', 'bye', 'leg_bye'] as const;
+export type OutcomeName = (typeof OUTCOMES)[number];
 
-export type Phase = 'powerplay' | 'middle' | 'death';
+/** Outcomes that adjustments change. The others are too rare to measure for small groups. */
+export const ADJUSTED = ['0', '1', '2', '4', '6', 'wicket', 'wide'] as const satisfies readonly OutcomeName[];
+
+export const PHASES = ['powerplay', 'middle', 'death'] as const;
+export type Phase = (typeof PHASES)[number];
+
+export const BATTING_TYPES = ['opener', 'anchor', 'finisher', 'lower_order'] as const;
+export type BattingType = (typeof BATTING_TYPES)[number];
+
+export const BOWLING_TYPES = ['new_ball', 'middle_overs', 'death_overs', 'spin'] as const;
+export type BowlingType = (typeof BOWLING_TYPES)[number];
+
+/** How many wickets are in hand for this stage of the innings. */
+export const WICKETS_IN_HAND = ['many', 'some', 'few'] as const;
+export type WicketsInHand = (typeof WICKETS_IN_HAND)[number];
+
+/** Runs an over still needed. "none" is the first innings, which has no target. */
+export const REQUIRED_RATES = ['none', 'under_7', '7_to_10', '10_to_13', '13_to_18', 'over_18'] as const;
+export type RequiredRate = (typeof REQUIRED_RATES)[number];
+
+export type Weights = Record<OutcomeName, number>;
+export type Multipliers = Record<(typeof ADJUSTED)[number], number>;
+
+export interface Calibration {
+  outcomes: Record<Phase, Weights>;
+  dismissals: Record<DismissalKind, number>;
+  byeRuns: Record<'1' | '2' | '4', number>;
+  batting: Record<BattingType, Multipliers>;
+  bowling: Record<BowlingType, Multipliers>;
+  wicketsInHand: Record<WicketsInHand, Multipliers>;
+  requiredRate: Record<RequiredRate, Multipliers>;
+  /** How often each type of bowler is chosen for an over, compared with the other types. */
+  bowlerChoice: Record<Phase, Record<BowlingType, number>>;
+}
+
+/** No single adjustment goes beyond these, and neither do all of them together. */
+export const ONE_LIMIT = { least: 0.5, most: 2 } as const;
+export const ALL_LIMIT = { least: 0.3, most: 3 } as const;
+
+export const within = (value: number, { least, most }: { least: number; most: number }) =>
+  Math.min(most, Math.max(least, value));
 
 /** Overs 1 to 6, 7 to 15, and 16 to 20. */
 export function phaseOf(over: number): Phase {
@@ -15,25 +54,30 @@ export function phaseOf(over: number): Phase {
   return over <= 15 ? 'middle' : 'death';
 }
 
-export const PLACEHOLDER_OUTCOMES: Record<Phase, Record<OutcomeName, number>> = {
-  powerplay: {
-    '0': 0.4, '1': 0.29, '2': 0.05, '3': 0.005, '4': 0.13, '6': 0.04,
-    wicket: 0.04, wide: 0.03, no_ball: 0.005, bye: 0.003, leg_bye: 0.007,
-  },
-  middle: {
-    '0': 0.29, '1': 0.42, '2': 0.07, '3': 0.005, '4': 0.08, '6': 0.05,
-    wicket: 0.045, wide: 0.025, no_ball: 0.004, bye: 0.003, leg_bye: 0.008,
-  },
-  death: {
-    '0': 0.23, '1': 0.36, '2': 0.09, '3': 0.005, '4': 0.105, '6': 0.08,
-    wicket: 0.08, wide: 0.035, no_ball: 0.005, bye: 0.003, leg_bye: 0.007,
-  },
-};
+/** The most wickets lost with "many" in hand, and with "some". */
+const LOST: Record<Phase, readonly [number, number]> = { powerplay: [1, 2], middle: [2, 4], death: [4, 6] };
 
-export const PLACEHOLDER_DISMISSALS: Record<DismissalKind, number> = {
-  caught: 0.63, bowled: 0.19, lbw: 0.08, run_out: 0.08, stumped: 0.02,
-};
+export function wicketsInHand(phase: Phase, lost: number): WicketsInHand {
+  const [many, some] = LOST[phase];
+  if (lost <= many) return 'many';
+  return lost <= some ? 'some' : 'few';
+}
 
-export const PLACEHOLDER_BYE_RUNS: Record<'1' | '2' | '4', number> = {
-  '1': 0.8, '2': 0.1, '4': 0.1,
-};
+export function requiredRate(target: number | null, score: number, ballsLeft: number): RequiredRate {
+  if (target === null) return 'none';
+  const rate = ((target - score) * 6) / ballsLeft;
+  if (rate < 7) return 'under_7';
+  if (rate < 10) return '7_to_10';
+  if (rate < 13) return '10_to_13';
+  return rate < 18 ? '13_to_18' : 'over_18';
+}
+
+/** Multiplies the phase's chances by every adjustment, within the limits. They need not add up to 1. */
+export function adjust(base: Weights, adjustments: readonly Partial<Weights>[]): Weights {
+  const weights = { ...base };
+  for (const name of ADJUSTED) {
+    const all = adjustments.reduce((product, each) => product * (each[name] ?? 1), 1);
+    weights[name] *= within(all, ALL_LIMIT);
+  }
+  return weights;
+}

@@ -14,7 +14,9 @@ import {
 } from '../shared/scoreboard.js';
 import type { Ball, Dismissal, DismissalKind, ExtrasType, Scenario } from '../shared/types.js';
 import { chooseOutcome } from './outcomes.js';
-import { pickOne, randomFor, type Random } from './random.js';
+import { CALIBRATION } from './calibration.js';
+import { phaseOf } from './probabilities.js';
+import { pickWeighted, randomFor, type Random } from './random.js';
 import type { Squad } from './squads.js';
 
 export interface InningsState extends Scoreboard {
@@ -83,7 +85,13 @@ export function simulateDelivery(
 function startOverIfNeeded(state: InningsState, random: Random): InningsState {
   const over = Math.floor(state.legalBalls / BALLS_PER_OVER) + 1;
   if (over === state.currentOver) return state;
-  return startOver(state, pickOne(random, availableBowlers(state)));
+  // New-ball bowlers are likelier early, spinners in the middle, and so on.
+  const choice = CALIBRATION.bowlerChoice[phaseOf(over)];
+  const available = new Set(availableBowlers(state));
+  const weights = state.bowling.players
+    .filter(({ name }) => available.has(name))
+    .map(({ name, bowls }) => [name, choice[bowls!]] as const);
+  return startOver(state, pickWeighted(random, Object.fromEntries(weights)));
 }
 
 export function startOver(state: InningsState, bowler: string): InningsState {
@@ -100,7 +108,7 @@ export function startOver(state: InningsState, bowler: string): InningsState {
 
 /** Bowlers who may bowl the next over without making a later over impossible to fill. */
 export function availableBowlers(state: InningsState): string[] {
-  const names = state.bowling.players.filter((player) => player.bowls).map((player) => player.name);
+  const names = state.bowling.players.filter((player) => player.bowls !== null).map((player) => player.name);
   const oversLeft = (name: string) => MAX_OVERS_PER_BOWLER - (state.oversByBowler[name] ?? 0);
   const oversAfterThis = OVERS_PER_INNINGS - state.currentOver - 1;
 

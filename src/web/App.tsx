@@ -145,6 +145,10 @@ export function App() {
       {view?.match.lastResult && !view.latest?.result && (
         <p className="previous">Previous match: {view.match.lastResult}</p>
       )}
+      <footer className="previous">
+        Simulation calibrated with data from <a href="https://cricsheet.org">Cricsheet</a>,{' '}
+        <a href="https://opendatacommons.org/licenses/by/1-0/">ODC-By 1.0</a>
+      </footer>
     </main>
   );
 }

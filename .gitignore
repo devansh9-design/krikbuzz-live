@@ -13,6 +13,9 @@ dist/
 # What npm run trial:commentary saves
 trial-output/
 
+# Cricsheet data for npm run calibrate
+cricsheet-data/
+
 # Logs
 *.log
 npm-debug.log*

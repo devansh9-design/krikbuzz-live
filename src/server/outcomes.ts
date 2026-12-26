@@ -3,13 +3,9 @@
 
 import { BALLS_PER_OVER, MAX_WICKETS, OVERS_PER_INNINGS } from '../shared/rules.js';
 import type { ExtrasType, Scenario } from '../shared/types.js';
-import {
-  phaseOf,
-  PLACEHOLDER_BYE_RUNS,
-  PLACEHOLDER_DISMISSALS,
-  PLACEHOLDER_OUTCOMES,
-  type OutcomeName,
-} from './probabilities.js';
+import { CALIBRATION } from './calibration.js';
+import { adjust, phaseOf, requiredRate, wicketsInHand, type OutcomeName } from './probabilities.js';
+import { battingOf, bowlingOf } from './profiles.js';
 import { pickOne, pickWeighted, randomFor, type Random } from './random.js';
 import type { InningsState, Outcome } from './simulator.js';
 
@@ -126,7 +122,13 @@ function drawOutcome(
   { state, random }: Situation,
   likelier: Partial<Record<OutcomeName, number>> = {},
 ): Outcome {
-  const weights = { ...PLACEHOLDER_OUTCOMES[phaseOf(state.currentOver)] };
+  const phase = phaseOf(state.currentOver);
+  const weights = adjust(CALIBRATION.outcomes[phase], [
+    battingOf(state.striker),
+    bowlingOf(state.bowler!),
+    CALIBRATION.wicketsInHand[wicketsInHand(phase, state.wickets)],
+    CALIBRATION.requiredRate[requiredRate(state.target, state.score, ballsLeft(state))],
+  ]);
   for (const name of Object.keys(likelier) as OutcomeName[]) weights[name] *= likelier[name]!;
   const name = pickWeighted(random, weights);
   switch (name) {
@@ -144,13 +146,13 @@ function drawOutcome(
 
 function extra(type: ExtrasType, random: Random): Outcome {
   if (type === 'wide' || type === 'no_ball') return { type };
-  return { type, runs: Number(pickWeighted(random, PLACEHOLDER_BYE_RUNS)) };
+  return { type, runs: Number(pickWeighted(random, CALIBRATION.byeRuns)) };
 }
 
 function drawWicket(
   state: InningsState,
   random: Random,
-  kind = pickWeighted(random, PLACEHOLDER_DISMISSALS),
+  kind = pickWeighted(random, CALIBRATION.dismissals),
 ): Outcome {
   const fielders = state.bowling.players.map((player) => player.name);
   let fielder: string | null = null;

@@ -1,6 +1,6 @@
 # Krikbuzz Live: technical specification
 
-Status: **revision 10**. O1 was decided on 24 Dec 2026: the database is Supabase. Two decisions are open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
+Status: **revision 11**. Section 3.9 was calibrated on 26 Dec 2026. O1 was decided on 24 Dec 2026: the database is Supabase. Two decisions are open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
 
 Labels, used where the source matters:
 
@@ -379,7 +379,20 @@ These are two views in the browser. The server has no replay state, so one fan's
 
 The adjustments are multipliers with fixed limits, so no situation can produce absurd results.
 
-**Profiles.** Each fictional player gets a batting type (opener, anchor, finisher, lower order) and a bowling type (new ball, middle overs, death overs, spin). Values come from **groups** of real players, never one individual, plus a small variation. A test checks that no fictional name matches a player name in the source files.
+**Profiles.** Each fictional player gets a batting type (opener, anchor, finisher, lower order) and a bowling type (new ball, middle overs, death overs, spin). Values come from **groups** of real players, never one individual, plus a small variation of at most 5%. The calibration script stops if a fictional player has the surname and first initial of any real player in the source files.
+
+**Calibration, as built on 26 Dec 2026**
+
+| Part | Rule |
+|---|---|
+| Source | IPL seasons 2024, 2025 and 2026: 210 of 219 matches. Left out: no-results, DLS matches, and those that rain shortened without DLS. Super overs are left out too |
+| Batting types | Where a real batter faced most of their balls: positions 1 and 2, 3 and 4, 5 to 7, or 8 and below |
+| Bowling types | The phase in which a real bowler bowled more than usual. Cricsheet doesn't record bowling style, so a middle-overs bowler with a stumping counts as spin. This is an estimate |
+| Who bowls | Each type is chosen for an over as often as in the source for that phase, within the limits in 3.7 |
+| Wickets in hand | Three groups for each phase: many, some or few |
+| Required rate | Five groups, from under 7 to over 18 an over, and one for the first innings |
+| Limits | Each adjustment is between 0.5 and 2, and all of them together between 0.3 and 3 |
+| Rare deliveries | They count as the nearest one in step 3. 5 runs count as 4; runs off a no-ball are left out; a wide worth more counts as that many one-run wides; a wicket has no runs |
 
 **Match lifecycle**
 
@@ -394,7 +407,14 @@ The adjustments are multipliers with fixed limits, so no situation can produce a
 
 **Secret seed.** The code is public, so anyone who knew the seed could work out future overs and win every prediction. The seed is stored in the database, and never logged or returned.
 
-**Accuracy target [E]:** over 1,000 simulated matches, average total, wickets, boundaries and extras fall within 10% of the source data.
+**Accuracy target [E]:** over 1,000 simulated matches, average total, wickets, boundaries and extras fall within 10% of the source data. **Met** on 26 Dec 2026, for an innings on average:
+
+| Figure | Source | Simulated | Difference |
+|---|---|---|---|
+| Total | 185.6 | 180.8 | -2.6% |
+| Wickets | 6.07 | 6.01 | -1.0% |
+| Boundaries | 24.95 | 24.31 | -2.6% |
+| Extras (runs) | 8.90 | 8.33 | -6.4% |
 
 **Licence.** Cricsheet's JSON data uses the [Open Data Commons Attribution License](https://cricsheet.org/licensing/), which also covers works produced from it. Credit appears in the app, the README and beside the probability table: "Simulation calibrated with data from Cricsheet, ODC-By 1.0".
 
@@ -751,12 +771,12 @@ All mandatory features are due by **26 Dec**. Dates are checkpoints, not effort 
 | Date | Work | Done when |
 |---|---|---|
 | **23 Dec** (evening) | Repo, first commit, schema, auth, roles | Auth tests pass locally |
-| **24 Dec** | Ball size measured, then O1 decided. First free deployment, live simulator with **placeholder** probabilities, pipeline, WebSocket, reconnect, scoreboard | **50 clients pass on the live link**; Gemini trial picks the commentary batch size and measures delay and token use; size per stored ball measured locally before O1 is decided; bandwidth and compression tests run, including WebSocket compression. A failure is recorded as an open problem |
+| **24 Dec** | Ball size measured, then O1 decided. First free deployment, live simulator with guessed probabilities, pipeline, WebSocket, reconnect, scoreboard | **50 clients pass on the live link**; Gemini trial picks the commentary batch size and measures delay and token use; size per stored ball measured locally before O1 is decided; bandwidth and compression tests run, including WebSocket compression. A failure is recorded as an open problem |
 | **25 Dec** | Predictions, leaderboard, chat, moderation, **commentary** | Locking, scoring, chat-limit, late-commentary and batch-size tests pass; balls on the live link receive AI lines |
 | **26 Dec** | Ask, Replay, calibration, interface states, README, ARCHITECTURE, routine backups and a rehearsed restore | All contract tests pass live; a restore matches the live database |
 | **Then** | Offline scorecard bonus, fixes | Works on a phone with the network off |
 
-Placeholder probabilities keep calibration from delaying realtime work. Replacing them changes one file.
+The probabilities of 24 Dec were guesses, so that calibration didn't delay realtime work. They were replaced on 26 Dec.
 
 If work slips, the order of cuts is **open (O3)**. Nothing is cut unless the deadline forces it. Don't cut AI commentary, the 50-client test, locking tests, documentation, or what M7 requires: mobile layout, loading, empty and error states, and keyboard and screen-reader basics. "Visual polish" means only what goes beyond those.
 
@@ -779,7 +799,6 @@ Read each day's code and note what broke, because the walkthrough asks about bot
 | **Bandwidth passes 5 GB and the service is suspended** | Compressed responses, small incremental exports, weekly check of Render's usage page, and large-history tests run locally |
 | An organiser test predicts a later over than the next | Refused, by your rule. `currentOver + 1` always works except in over 20 |
 | Tests expect other status codes or fields | Contract names stay exact; we only add fields |
-| Calibration takes too long | Placeholder probabilities already give a playable match |
 | AI quota runs out | Fallback lines, local moderation and keyword answers continue; the commentary queue catches up later |
 | A restart pauses play for a few seconds | Resume automatically; avoid deploying after submission |
 | Full history grows to about 545 to 683 MB per client by 31 Jan, before compression | Reusable compressed blocks (3.3), **untested on Render**. Locally they were about 9 times smaller, which would make a full download roughly 70 MB. About 70 of those would use the whole 5 GB, so downloads over about 10 MB are limited per IP. A test with more than 30 full downloads from one address would then get 429. The database starts fresh just before submission |
@@ -845,7 +864,7 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 - [ ] Contract and 50-client tests pass on the live link
 - [ ] README: setup, `.env.example`, fan test login, feature status, AI usage log
 - [ ] ARCHITECTURE.md: diagram, data model, trade-offs
-- [ ] Cricsheet credit in place
+- [x] Cricsheet credit in place
 - [ ] Admin login sent privately
 - [ ] Three-line description
 - [ ] No payment method on Render and no billing on the Gemini project

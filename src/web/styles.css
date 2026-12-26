@@ -68,6 +68,14 @@ h1 {
   font-size: 0.875rem;
 }
 
+footer {
+  margin-top: 24px;
+}
+
+footer a {
+  color: inherit;
+}
+
 .change {
   margin-top: 8px;
 }

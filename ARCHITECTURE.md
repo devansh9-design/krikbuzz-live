@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form and Replay view, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form and Replay view, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -55,6 +55,15 @@ flowchart LR
 5. Later, the commentary worker gets a line from Gemini and sends it as a separate message.
 
 The row lock means two servers can't both write the same ball. Saving a prediction takes a shared lock on the same row, so it either lands before the over starts or is refused.
+
+## How a delivery is simulated
+
+1. `scripts/calibrate.mjs` made `src/server/calibration.ts` once, on a developer's computer. The server reads only that file.
+2. `src/server/outcomes.ts` takes the phase's chances and multiplies them by up to four adjustments: the batter's, the bowler's, wickets in hand and required rate. `src/server/probabilities.ts` keeps them within fixed limits. The script uses the same code.
+3. The adjustments were fitted together, so a weak batter who comes in when few wickets are left isn't marked down twice.
+4. `src/server/profiles.ts` gives each player their type's figures with a variation of at most 5%, which depends only on the name.
+
+**A match in progress carries on when the table changes.** It is rebuilt from its stored balls and the rules, never by drawing them again. That needs the squads' names, order and bowlers to stay the same, and they did.
 
 ## How a prediction is scored
 
