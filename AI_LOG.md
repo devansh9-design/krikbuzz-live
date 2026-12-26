@@ -1341,3 +1341,80 @@ The full suite needed three runs, and the first two led to two more small change
 SPEC, ARCHITECTURE and AI_LOG are updated.
 
 Should I commit this as "Fix Cloudflare check hidden by the saved page" and push it?
+
+## 26 Dec 2026, shared catch-up history, backups, and a failed chat check
+
+**Prompt**
+
+````text
+GitHub only has the offline scorecard and the Cloudflare fix. Run git status and tell me in 5 lines what exists locally for shared catch-up history (hub.ts) and backup/restore. Then finish what is missing, in this order. Stop if anything fails.
+
+1. Shared catch-up history as in SPEC 3.5: clients needing the same 500 balls share one database read and one prepared copy, a small fixed cache, blocks dropped when commentary changes, the same 3-minute startup rule as REST. Test 50 clients with since=0 together. Measure locally at 34,560 and 241,920 balls: memory under 400 MB, live delay under 1 s. Full suite, commit, push.
+2. Backup and restore as in SPEC section 5: npm run backup, restore and compare. The live database is read-only, restore works only into a local database, and .env.backup and the backups folder are ignored by Git and never printed. Do two real backups, restore and compare. Full suite, commit, push.
+3. On the live link, one at a time: test:auth, test:predict, test:chat, test:ask, then the load test with 50 clients for 300 s.
+4. Docs: record the real results. Update M3, UNTESTED only if the comparison passed, "early build", "Everything else in the description above is planned", and SPEC's status line. Tick only the true items in SPEC section 9. Update AI_LOG, commit, push.
+
+End with one table (step, result, commit id) and the output of git status.
+````
+
+**Response**
+
+I stopped at step 3, because `test:chat` failed on the live link. Steps 1 and 2 are finished and pushed. `test:ask`, the load test and step 4 weren't run.
+
+**What failed:** two chat replies took 2.64 s and 2.94 s, and the limit is 2.5 s. Everything else in `test:chat` passed: abuse was blocked, and the sixth message was refused. This work didn't touch the chat code. The likely cause is Gemini being slow: the server waits up to 2 s for it, which leaves only 0.5 s for the network and the database. I haven't confirmed that.
+
+| Step | Result | Commit |
+|---|---|---|
+| 1. Shared catch-up history | **Passed.** 50 clients with `since=0`: each ball read from the database once, none missing or repeated. At 34,560 balls: 216 MB, slowest live ball 54 ms. At 241,920: 233 MB, 69 ms. All 1,032 tests pass | `bce8aea` |
+| 2. Backup and restore | **Passed.** Two real backups (23,801 `demo` balls, then 723), restored in 5.6 s, and all 18 comparisons with the live database match. All 1,040 tests pass | `346f919` |
+| 3. `test:auth` | **Passed** | |
+| 3. `test:predict` | **Passed** | |
+| 3. `test:chat` | **Failed:** slowest reply 2.94 s, limit 2.5 s | |
+| 3. `test:ask`, load test | Not run | |
+| 4. Docs | Not done, except the README and ARCHITECTURE sections for steps 1 and 2. M3, "UNTESTED", "early build" and SPEC are unchanged | |
+
+**Worth knowing**
+- **Late AI lines:** 91 balls were waiting for a line at backup 1, and none had one by backup 2. So picking up late lines is proven only by the tests, not by the real backups.
+- **README correction:** I pushed a wrong reason for the 614 balls exported again in backup 2. It is corrected locally, but not committed.
+- **Losing the live database:** `npm run restore -- --after-loss` makes a local copy ready to take over, but moving it to a new live database hasn't been rehearsed.
+
+`git status`: on `main`, up to date with GitHub. Two files are changed but not committed: `AI_LOG.md` (this exchange) and `README.md` (the correction).
+
+SPEC says what to do when this happens: lower the 2 s limit for Gemini. I recommend 1.5 s, which would have kept both replies under 2.5 s if Gemini was the cause. The cost is that more messages would be checked by the local rules instead of AI.
+
+Should I lower it to 1.5 s, test and push it, then go on from `test:chat`?
+
+## 26 Dec 2026, live checks finished and docs brought up to date
+
+**Prompt**
+
+````text
+Keep Gemini's 2 s chat limit. Don't lower it. AI moderation is required by the brief; the 2.5 s reply limit is ours. The database shows AI checked 4 of the 5 clean messages in that run.
+
+1. Change SPEC 3.10: the 2.5 s reply time is a target. If it is missed, report it; don't shorten the AI limit. Commit the README correction too.
+2. On the live link, one at a time: test:chat once more, test:ask, then the load test with 50 clients for 300 s. If test:chat misses only the 2.5 s target, record both runs and continue. If abuse gets through or the sixth message isn't refused, stop.
+3. Finish the docs: M3, the backup result instead of "UNTESTED", "early build", "Everything else in the description above is planned", SPEC's status line, and only the true ticks in SPEC section 9. Keep M5 "In progress" with its reason. Say that moving a backup to a new live database hasn't been rehearsed.
+4. Run the full suite only if code changed. Update AI_LOG, commit and push.
+
+End with one table and the output of git status.
+````
+
+**Response**
+
+All three live checks passed, and the docs are finished and pushed. Gemini keeps its 2 s limit for chat. No code changed, so I didn't run the full suite again.
+
+| Step | Result | Target or limit |
+|---|---|---|
+| `test:chat`, first run | Abuse blocked, sixth message refused. **Slowest reply 2.94 s: target missed.** AI checked 4 of 5 clean messages | 2.5 s target |
+| `test:chat`, second run | **Passed.** Slowest reply 2.36 s. AI checked only 2 of 5 clean messages | 2.5 s target |
+| `test:ask` | **Passed.** All 6 answers right, slowest 4.16 s. Gemini understood 5 questions, keywords the other | 5 s |
+| Load test, 50 clients, 300 s | **Passed.** 119 balls, 0 missing or repeated, at most 275 ms from first to last client | 1 s |
+| The same, longest gap between balls | **Passed,** but close: 2.94 s | 3 s |
+| Backup before the deployment | Backup 3 complete and checked | |
+| Docs | SPEC, README and ARCHITECTURE updated | |
+
+- **M3** stays "In progress" for one reason: close codes 4400, 4404 and 1001 don't reach clients on Render.
+- **M5** stays "In progress" because a slow Gemini leaves some messages to the local rules.
+- **SPEC section 9:** I ticked 6 more items: public repo with commits on each build day, no secrets in the repo or its history, ARCHITECTURE, restore from backups, commentary measured live, and the AI notice in chat. The README item stays open, because the fan test login is still missing.
+- **README fix:** it said that Git ignores `supabase-ca.crt`. The file is in the repo, which is safe, because it is Supabase's public certificate.
+- **Commentary is slower until about 12:30 IST tomorrow.** Today's 128 Gemini requests for watched matches are used up, partly by my load tests. AI lines now arrive every 20 minutes, with automatic ones shown meanwhile.

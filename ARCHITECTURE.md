@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the page with its six views, login form and offline scorecard, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: built.** That includes the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the page with its six views, login form and offline scorecard, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, the REST endpoints listed in the README, and our own backups. The README's feature table says what is still in progress.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -252,4 +252,4 @@ One Node process can't send every ball to that many sockets. Next come mass reco
 
 ## Known limits
 
-SPEC section 1 lists the requirements that free plans can't guarantee, and section 8 lists the evidence still needed. Database backup and recovery are **UNTESTED** (SPEC section 5).
+SPEC section 1 lists the requirements that free plans can't guarantee, and section 8 lists the evidence still needed. A restore from our own backups matched the live database on 26 Dec 2026, on a PC. Moving a backup to a new live database hasn't been rehearsed (SPEC section 5).
