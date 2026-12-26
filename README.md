@@ -2,7 +2,7 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Watching never needs a login. Everything else in the description above is planned.
+**Status: early build.** Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled. Watching never needs a login. Everything else in the description above is planned.
 
 **Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute.
 
@@ -24,7 +24,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Left: calibrated scores (SPEC 3.9) and a compressed full history (SPEC 3.3) |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
-| M5 Fan chat and moderation | **Done.** `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026, and its clean messages were stored as checked by AI |
+| M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026 |
 | M6 AI commentary and Ask the match | In progress. On the live link on 26 Dec 2026, all 335 balls judged got an AI line, but only 83.0% within 40 s, so [the 95% target was missed](#commentary-on-the-live-link). Ask the match isn't built |
 | M7 Mobile interface and accessibility | Not started |
 | Bonus: offline scorecard | Not started |
@@ -155,6 +155,26 @@ SELECT status, moderated_by, count(*) FROM chat_messages GROUP BY 1, 2;
 
 Google's request format was taken from its [documentation](https://ai.google.dev/api/generate-content) on 26 Dec 2026. With the real `gemini-3.5-flash-lite`, `test:moderation` passed the same day from a home computer: 20 of 20 verdicts as expected, all within 2 s (median 943 ms, slowest 1416 ms), about 295 tokens each. In an earlier run of 7 messages, one took 1935 ms, so some may miss the 2 s limit.
 
+**A slow Gemini means that some messages are checked by local rules, not AI.** That was 1 of 10 clean messages in the last live check, and 13 of 40 in a local measurement, both on 26 Dec 2026. The share depends on how fast Gemini is at the time.
+
+| Live check with `test:chat` (IST) | Clean messages | Response times | Over 2 s |
+|---|---|---|---|
+| About 12:10, while the commentary worker was catching up | 5 | 2.2 to 2.4 s | 5 |
+| 12:36 and 12:41, nothing else running from this computer | 10 | 0.8 to 2.1 s | 1 |
+
+Both checks passed, because every response came within 2.5 s. Who decided is worked out from these times. It wasn't read from the database.
+
+To see whether large commentary batches slow chat down, 40 clean messages were sent to the real Gemini from a home computer, half of them during a request for 500 balls:
+
+| 10 messages each | Median | Slowest | Over 2 s |
+|---|---|---|---|
+| Round 1, chat alone | 1.60 s | 4.27 s | 3 |
+| Round 1, during a batch | 1.61 s | 2.27 s | 3 |
+| Round 2, chat alone | 1.15 s | 2.43 s | 4 |
+| Round 2, during a batch | 1.33 s | 2.27 s | 3 |
+
+**Batches made no clear difference,** so the worker wasn't changed. Google also answered 503 to two of the messages and one of the two batches, so Gemini itself was probably overloaded. This was a small sample with one batch at a time. It doesn't rule out an effect from many batches in a row, as in the first live check.
+
 ## How commentary is written
 
 1. A ball is saved and sent without a line. It never waits for one.
@@ -191,7 +211,7 @@ A server on your computer with the same key uses the same Google quota as the li
 - **Likely cause of the late lines, not confirmed:** some balls needed a second 30 s round, because a line was rejected or a request was slow or failed. The server's log lines "Gemini gave no answer" would show which.
 - The worker was also catching up with old balls. In the first 11 minutes it sent AI lines for about 11,000 of them, so this wasn't a normal quarter of an hour. That may have added to the delay.
 - Just before, the page was watched for 3 minutes: 75 balls, 2.3 to 2.7 s apart, with AI lines appearing under them. 5 balls showed an "Automatic" line first.
-- `test:predict` and `test:chat` passed as well. Clean chat messages took 2.2 to 2.4 s, against a limit of 2.5 s and 1.0 to 1.3 s earlier that day. Gemini probably missed its 2 s limit, so that the local rules decided. Who decided wasn't checked in the database.
+- `test:predict` and `test:chat` passed as well. Clean chat messages took 2.2 to 2.4 s, against a limit of 2.5 s and 1.0 to 1.3 s earlier that day. Gemini probably missed its 2 s limit, so that the local rules decided ([more](#how-chat-is-checked)).
 
 ## Commentary batch size trial
 
@@ -385,7 +405,7 @@ The project uses only free services, so some requirements can't be guaranteed. S
 ## AI usage
 
 - **While building:** Claude Code (Claude Opus 5.6) helped write the specification and these documents. [AI_LOG.md](AI_LOG.md) records prompts and responses from 23 Dec 2026.
-- **In the product:** Gemini Flash-Lite checks chat messages. It also writes a line of commentary for each ball, tried with the real Gemini so far only in the batch size trial. **Planned:** understanding questions. It never supplies the numbers in "Ask the match" answers.
+- **In the product:** Gemini Flash-Lite checks chat messages. It also writes a line of commentary for each ball. **Planned:** understanding questions. It never supplies the numbers in "Ask the match" answers.
 
 ## Credits
 

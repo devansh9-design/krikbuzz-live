@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, moderated chat, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions` and `chat_messages` tables, and the REST endpoints listed in the README. Everything else is planned.
+**Status: mostly design.** Built so far: the simulator, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the live page with its login form, predictions and leaderboard, moderated chat, AI commentary, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, and the REST endpoints listed in the README. Everything else is planned.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
@@ -67,7 +67,7 @@ The row lock means two servers can't both write the same ball. Saving a predicti
 ## How a chat message travels
 
 1. The server checks the login, the match, the text and the fan's limit. A message counts towards the limit from its arrival until 10 s after its response is sent, so slow moderation can't let a sixth one through.
-2. The local word list decides first, in `src/server/word-list.ts`. Then `src/server/moderation.ts` asks Gemini, for at most 2 s.
+2. The local word list decides first, in `src/server/word-list.ts`. Then `src/server/moderation.ts` asks Gemini, for at most 2 s. If Gemini is slower or fails, the local rules decide, and the message is stored as `local`. On 26 Dec that happened to 1 of 10 clean messages in the last live check, judging by response times.
 3. The message is saved once, with the decision. Only then does it take a database connection, so waiting for Gemini never holds one.
 4. If it is visible, the hub sends it to every open client. It has no `seq`, and isn't counted among a client's unsent balls.
 
@@ -155,7 +155,7 @@ A **match cycle** is one complete T20 match inside the permanent `demo` match ce
 | Scoring inside the ball transaction | Each over is scored exactly once | A very large number of predictions would delay the ball |
 | Balls created one at a time from a secret seed | Nobody can look up future overs | A match can't be prepared or cached in advance |
 | `since=0` returns the full history | Follows the brief exactly | Large downloads that could use up Render's 5 GB monthly bandwidth |
-| Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target is 95% within 40 s, **not yet measured live** |
+| Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target of 95% within 40 s was **missed** on the live link on 26 Dec: 83.0% |
 | Replay runs only in the browser | One fan's replay can't affect another | The browser must load the older balls |
 | Everything free | No cost | The server can sleep or restart, and AI coverage of every ball isn't guaranteed |
 

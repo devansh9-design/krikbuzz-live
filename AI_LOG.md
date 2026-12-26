@@ -790,3 +790,43 @@ Print only summaries, not full logs. End with one table: step, result, limit.
 All scripts passed, but one target was missed. In 15 minutes, all 335 balls judged got an AI line (0 fallbacks and 0 missing at the end), with no wrong or repeated line. Only 83.0% came within 40 s, against a target of 95%. The likely cause is balls that needed a second 30 s round, while the worker was also catching up with about 11,000 old balls. This isn't confirmed.
 
 The load test passed: 50 clients, 119 balls, nothing lost, and a longest gap of 2.68 s. `test:chat` passed, but its clean messages took 2.2 to 2.4 s, so Gemini probably missed its 2 s limit and the local rules decided. M6 stays "In progress".
+
+---
+
+## 26 Dec 2026, features 6 and 7: does commentary slow chat down?
+
+**Prompts**, in order
+
+````text
+Run test:chat on the live link twice, 5 minutes apart, with nothing else running. Report each response time and the exact time of each run. Don't change code, limits or docs.
+````
+
+````text
+Live chat moderation missed its 2 s limit on all 5 clean messages while the commentary worker sent large batches back to back. Later, about 1 in 10 missed it.
+
+1. Measure first, locally with the real Gemini and no live page open. Time 10 clean moderation messages alone, wait 60 s, then 10 more while one 500-ball commentary request is running. Do this twice, staying within my quota. Show the median, slowest and number over 2 s for each set. If batches don't clearly slow chat, stop and tell me; don't build the fix.
+
+2. If they do, change the commentary worker, for scheduled and retry batches only:
+- Don't start one within 60 s of a chat message that needed Gemini.
+- Leave at least 60 s between catch-up batches.
+- If chat stays busy, wait at most 10 minutes, then send one batch anyway.
+- Watched 30 s requests, quotas and other timings stay the same. Make the rule reusable for Ask the match.
+
+3. Tests with the fake Gemini: a batch waits for chat, chat never waits for a batch, constant chat can't block commentary forever, a backlog still clears, and stopping the server ends the wait at once.
+
+4. Run all tests and the build. Update SPEC 3.11, ARCHITECTURE and AI_LOG, including the outdated "not yet measured" wording. In README, record both live chat checks and say that a slow Gemini reply means local rules decide. Set M5 to "In progress".
+
+Don't commit or push. Print a short summary only.
+````
+
+````text
+Yes, make just those doc updates. In README, say plainly that a slow Gemini means some messages are checked by local rules, not AI: 1 of 10 in the last live check, 13 of 40 in the local measurement. M5 is "In progress" for that reason only. Commit and push only the doc files.
+````
+
+**Response (summary)**
+
+Both live runs of `test:chat` passed, at 12:36 and 12:41 IST. 1 of 10 clean messages took over 2 s.
+
+In the local measurement, 7 of 20 messages took over 2 s alone and 6 of 20 during a 500-ball batch. Batches made no clear difference, so no fix was built. Google returned 503 three times, so Gemini itself was probably overloaded.
+
+Only the docs changed: README, SPEC, ARCHITECTURE and this log. M5 went back to "In progress".

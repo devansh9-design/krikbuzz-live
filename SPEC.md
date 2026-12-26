@@ -423,11 +423,13 @@ The requirement [O]: one line of AI commentary for every ball, generated from th
 
 To fit a free quota, one worker sends **batches** of waiting balls. Someone is "watching" when at least one WebSocket is connected to the match centre:
 
-| Situation | How often | Requests | Target delay (**not yet measured**) |
+| Situation | How often | Requests | Target delay |
 |---|---|---|---|
 | Someone is watching | Every 30 s, waiting balls of the current match, usually 12 | 120 an hour | 95% within 40 s of the ball |
 | Nobody is watching | Every 20 minutes, all waiting balls, usually 480 new ones plus any rejected. One scheduled request a run, newest match first | 72 a day | Within about 25 minutes |
 | A fan arrives when nobody was watching | At once, waiting balls of the current match | At most one join request a minute | About 30 s |
+
+**Measured on the live link on 26 Dec, over 15 minutes:** all 335 balls judged got an AI line, but only 83.0% within 40 s, so the watched target was **missed** (median 25.2 s, 95% within 56.2 s, slowest 86.1 s). The worker was also catching up with about 11,000 old balls. The other two targets haven't been measured. README has the details.
 
 **Left-over balls.** A run can have more balls than fit in one batch. What is left is sent straight afterwards from the retry reserve, or in the next run if the reserve is used up. With 5% of lines rejected, a test shows that the queue doesn't keep growing.
 
@@ -494,7 +496,7 @@ With batches of 500 and a reserve of 50, that is up to 25,000 balls a day. A 12-
 
 **How we prove it:** a test script watches the live link and measures the share of balls with an AI line and the delay. The goal in normal running is an AI line for at least 99% of all balls within 24 hours. After an outage, the catch-up estimate above applies instead.
 
-**All delay and coverage figures here are targets.** They stay labelled that way in every document until measured on the deployed system. The README will then give the measured result, even if it misses the target.
+**All delay and coverage figures here are targets,** apart from the live result above. They stay labelled that way in every document until measured on the deployed system. The README will then give the measured result, even if it misses the target.
 
 **Ask the match.**
 
