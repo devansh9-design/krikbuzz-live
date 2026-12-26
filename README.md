@@ -24,7 +24,7 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M2 Live feed and scoreboard | In progress: works on the live link. On 25 Dec 2026, an admin started `sandbox`. It played one match of 245 balls, all in order, and stopped with a result, while `demo` carried on. Left: calibrated scores (SPEC 3.9) and a compressed full history (SPEC 3.3) |
 | M3 Realtime and reconnect | In progress: no ball lost on the live link, but [the live load test hasn't passed cleanly](#load-test-live-link), and close codes don't arrive there |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
-| M5 Fan chat and moderation | In progress: works locally, and `test:moderation` passed with the real Gemini on 26 Dec 2026. Left: `test:chat` and the 50-client load test on the live link |
+| M5 Fan chat and moderation | **Done.** `test:chat` and the 50-client load test passed on the live link on 26 Dec 2026, and its clean messages were stored as checked by AI |
 | M6 AI commentary and Ask the match | Not started |
 | M7 Mobile interface and accessibility | Not started |
 | Bonus: offline scorecard | Not started |
@@ -184,6 +184,17 @@ Passwords are hashed one at a time, so sign-ups that arrive together wait for ea
 | Accepted predictions scored correctly | 50 of 50 | All |
 
 "Received after `emittedAt`" includes any difference between the two clocks, which wasn't measured.
+
+**With chat deployed: passed.** On 26 Dec 2026, 50 clients watched the live link for 300 s (119 balls), and 10 of them were cut off and reconnected. Nobody was chatting during this run.
+
+| Check | Result | Limit |
+|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 |
+| First to last client receiving a ball | median 6 ms, 95% 86 ms, maximum 361 ms | 1 s |
+| Received after `emittedAt` | median 317 ms, 95% 523 ms, maximum 647 ms | Warning if the median is above 1 s |
+| Longest gap between balls | 2.83 s | 3 s |
+
+Just before it, `test:chat` passed on the live link. Messages checked by Gemini took 1.0 to 1.3 s, against a limit of 2.5 s, and the first reached the other fan 1.3 s after it was sent. The database showed all 5 clean messages as `visible` and `ai`, and the abusive one as `blocked` and `local`. Many fans chatting at once has been tested only locally, with a stand-in for Gemini.
 
 **Close codes don't work on the live link.** Clients that should get 4400 or 4404 see an open, silent connection for about 20 s, then 1006. The same build sends the codes correctly on a local computer. What was tested on 24 Dec 2026:
 
