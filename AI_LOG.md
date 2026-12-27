@@ -1543,3 +1543,24 @@ The scoreboard look is done and committed to `ui-scoreboard`. Nothing is merged 
 - **Commentary:** each ball shows one line, as in the picture. The plain description gives way to the AI or Automatic line when it arrives.
 - **Moved off Live:** the current batters' fours, sixes and strike rates are now only in Scorecard, because your list for Live leaves them out.
 - **First innings:** the partnership's runs are on the board, so the line below shows only its balls.
+
+## 27 Dec 2026, fours, sixes and strike rate on the board
+
+**Prompt**
+
+````text
+Two things on the ui-scoreboard branch:
+1. On the Live board, add a small second line under each batter: fours, sixes and strike rate, for example "10 fours, 3 sixes, SR 189.19". Reuse the existing figures. It must fit at 360 px with the longest names, with contrast of at least 4.5:1, and must not make the board jump between balls.
+2. Run the interface and offline tests, axe and the build. Commit, then push only this branch: git push origin ui-scoreboard. Don't merge into main.
+Save the six updated pictures to a folder that Git ignores and tell me where it is.
+````
+
+**Response**
+
+Each batter on the board now has a second line with fours, sixes and strike rate. It is committed and pushed to `ui-scoreboard` only; `main` is unchanged.
+
+- **"on strike" moved:** it now starts the second line instead of following the name. Beside a long name it wrapped, which would have made the board taller. Replay's board has the new line too.
+- **Fit and height:** at 360 px, "Kabir Ashbourne-Vale" fits with "on strike", "12 fours, 10 sixes, SR 245.45" and "60 balls". The board stayed the same height at the four points tested: during the first innings, right after a wicket, one ball later and in the chase. It still grows for a message, such as at the end of an innings.
+- **Checks:** all 32 interface and offline tests pass, including axe in light and dark, which checks the 4.5:1 contrast. The build passes. I didn't rerun the rest of the suite.
+
+The six pictures are in `D:\KrikBuzz\trial-output\scoreboard-pictures`, which Git already ignores. They show a simulated match with sample chat, leaderboard and commentary text.

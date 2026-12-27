@@ -5,6 +5,7 @@ import { BALLS_PER_OVER, oversAfter, OVERS_PER_INNINGS } from '../shared/rules.j
 import type { ScoreFields } from '../shared/scoreboard.js';
 import { scorecardOf } from '../shared/scorecard.js';
 import type { Ball, Match } from '../shared/types.js';
+import { rate } from './Scorecard.js';
 import { summaryOf, type CurrentBatter, type MatchSummary } from './summary-of.js';
 
 /** What both views know. The balls of an earlier match don't say where it was played. */
@@ -110,15 +111,13 @@ function MainTiles({ total, wickets, overs }: { total: string; wickets: string; 
   );
 }
 
-/** Always two rows, so that a wicket doesn't move what is below. */
+/** Always two rows of two lines, so that neither a wicket nor a change of strike moves what is below. */
 function Batters({ batters }: { batters: readonly CurrentBatter[] }) {
   return (
     <ul className="batters">
       {batters.map(({ line, facesNext }) => (
         <li key={line?.player ?? 'new'}>
-          <span className="player">
-            {line?.player ?? 'New batter'} {facesNext && <span className="strike">on strike</span>}
-          </span>
+          <span className="player">{line?.player ?? 'New batter'}</span>{' '}
           {line && <span className="faced">{count(line.balls, 'ball')}</span>}
           <span className="tile">
             {line && (
@@ -126,6 +125,16 @@ function Batters({ batters }: { batters: readonly CurrentBatter[] }) {
                 {line.runs}
                 <span className="hidden"> {line.runs === 1 ? 'run' : 'runs'}</span>
               </>
+            )}
+          </span>{' '}
+          <span className="more">
+            {facesNext && <span className="strike">on strike</span>}{' '}
+            {line && (
+              <span>
+                {count(line.fours, 'four')}, {line.sixes} {line.sixes === 1 ? 'six' : 'sixes'},{' '}
+                <span aria-hidden="true">SR</span>
+                <span className="hidden">strike rate</span> {rate(line.strikeRate)}
+              </span>
             )}
           </span>
         </li>

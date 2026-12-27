@@ -339,7 +339,11 @@ it('fits the longest names at 360 px in both innings and between them', async ()
   const { matches } = (await (await fetch(`http://localhost:${server.port}/api/matches`)).json()) as MatchesResponse;
   const all = await ballsOverRest(server.port, matches[0]!.matchStartSeq - 1);
   const firstInnings = all.filter(({ innings }) => innings === 1).length;
-  for (const [name, count] of [['first innings', 50], ['between', firstInnings], ['chase', all.length]] as const) {
+  const wicket = all.findIndex((ball) => ball.wicket) + 1;
+  const heights: number[] = [];
+  for (const [name, count] of [
+    ['first innings', 50], ['new batter', wicket], ['after a wicket', wicket + 1], ['between', firstInnings], ['chase', all.length],
+  ] as const) {
     const last = all[count - 1]!;
     const balls = JSON.parse(JSON.stringify(all.slice(0, count))
       .replaceAll(last.striker, 'Kabir Ashbourne-Vale').replaceAll(last.nonStriker, 'Desmond Quarrington').replaceAll(last.bowler, 'Jasper Nettlecombe'));
@@ -353,9 +357,26 @@ it('fits the longest names at 360 px in both innings and between them', async ()
     await page.routeWebSocket(/\/ws/, () => undefined);
     await page.goto(`http://localhost:${server.port}/`);
     await isLoaded(page, 'live');
+    if (name !== 'between') heights.push(await page.locator('#view-live .board').evaluate((board) => board.getBoundingClientRect().height));
+    // Replay's board is narrower. Both must have room for a long innings, with the strike.
+    if (name === 'chase') await go(page, 'replay').then(() => isLoaded(page, 'replay'));
+    for (const id of name === 'chase' ? (['replay', 'live'] as const) : []) {
+      await go(page, id);
+      const room = await view(page, id).locator('.batters li').first().evaluate((row) => {
+        const copy = row.cloneNode(true) as HTMLElement;
+        copy.querySelector('.player')!.textContent = 'Kabir Ashbourne-Vale';
+        copy.querySelector('.faced')!.textContent = '60 balls';
+        copy.querySelector('.more')!.innerHTML = '<span class="strike">on strike</span><span>12 fours, 10 sixes, SR 245.45</span>';
+        row.parentElement!.append(copy);
+        const found = [...copy.children].filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.className);
+        copy.remove();
+        return found;
+      });
+      expect(room, `${name}, ${id}`).toEqual([]);
+    }
     const tooWide = await page.evaluate(() => [
       ...(document.documentElement.scrollWidth > innerWidth ? ['the page'] : []),
-      ...[...document.querySelectorAll('.board .tile, .player, .over li, .rates, .side, .strip')]
+      ...[...document.querySelectorAll('.board .tile, .player, .more, .over li, .rates, .side, .strip')]
         .filter((each) => each.clientWidth > 0 && each.scrollWidth > each.clientWidth + 1)
         .map((each) => each.outerHTML.slice(0, 100)),
     ]);
@@ -364,6 +385,8 @@ it('fits the longest names at 360 px in both innings and between them', async ()
     expect(await violations(page), name).toEqual([]);
     await context.close();
   }
+  // Neither a wicket, a change of strike nor a longer line makes the board jump.
+  expect(new Set(heights).size, String(heights)).toBe(1);
 });
 
 it('announces only what the page means to announce', async () => {

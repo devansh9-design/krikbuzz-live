@@ -286,12 +286,12 @@ It looks like an old manual cricket scoreboard: a green board with black number 
 
 Six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**. A bar with the live score stays under them. On Live, it appears only once the board has scrolled away. Wide screens have two columns.
 
-- **The board, in Live and Replay:** the batting team, total, wickets and overs, then both batters, with "on strike" for who faces next. The last four tiles are the target, runs to win, balls left and last out in a chase, and the extras, balls left, partnership and last out in the first innings. "Last out" is the runs of the last batter out.
+- **The board, in Live and Replay:** the batting team, total, wickets and overs, then both batters, each with runs, balls, fours, sixes and strike rate, and "on strike" for who faces next. The last four tiles are the target, runs to win, balls left and last out in a chase, and the extras, balls left, partnership and last out in the first innings. "Last out" is the runs of the last batter out.
 - **Under the board on Live:** the run rates and partnership, this over ball by ball, a one-tap prediction for the next over, commentary, and the match summary. Each figure is shown once. Replay has the same without the prediction.
 
 - **Switching** keeps the live connection, everything loaded, and anything typed. A replay pauses while another view is open.
 - **Addresses:** `#live`, `#replay`, `#scorecard`, `#predict`, `#chat` and `#ask` open that view, and Back returns to the last one.
-- **Match summary:** what the board leaves out: the current and previous bowler, the last wicket, the last 5 overs, and the balls before this over from the last 12. Fours, sixes and strike rates are in Scorecard. It covers the current innings only, and is worked out in the browser from the balls. Who faces next comes from `endsAfter` in `src/shared/scoreboard.ts`, which the simulator also uses.
+- **Match summary:** what the board leaves out: the current and previous bowler, the last wicket, the last 5 overs, and the balls before this over from the last 12. It covers the current innings only, and is worked out in the browser from the balls. Who faces next comes from `endsAfter` in `src/shared/scoreboard.ts`, which the simulator also uses.
 - **Maidens (M):** completed overs with no runs against the bowler. Byes and leg-byes don't spoil one, but wides and no-balls do.
 - **Scorecard:** both innings of the current match, worked out in the browser from its balls. A batter appears with their first ball at the crease, so not in the moment after a wicket.
 - **Commentary:** a ball shows its plain description until its line arrives, marked "AI" or "Automatic".
