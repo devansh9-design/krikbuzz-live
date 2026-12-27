@@ -1674,3 +1674,36 @@ End with one table and the list of unticked items.
 5. README states every limitation with measured results: all are stated, but monthly bandwidth and the live database size haven't been measured.
 6. Account limits filled in: Render's December hours and Gemini eligibility are blank.
 7. Gemini eligibility checked.
+
+## 27 Dec 2026, age and region notice, and measurements
+
+**Prompt**
+
+````text
+One small text change, then docs. Nothing else.
+
+1. In the page footer and beside the sign-up form, add: "Demo for people aged 18 or over, outside the EEA, Switzerland and the UK." Check 360 px and contrast. Run the interface and offline tests, axe and the build.
+2. SPEC and README, 27 Dec: Gemini terms read. Developers must be 18 or over; apps must not be aimed at or likely to be used by under-18s; EEA, Swiss and UK users need the paid service. The notice was added for this, but it doesn't block anyone, so list that as a limitation.
+3. Record these Render and Supabase measurements: about 151 MB of bandwidth from 24 to 27 Dec, load tests included; memory at most 96 MB on 27 Dec; live database 13 MB.
+4. Render hours used in December: [number from Render's Billing page].
+5. Three-line description: add it to the top of README:
+"Krikbuzz Live is a real-time match centre for simulated T20 cricket, with ball-by-ball scores that recover missed balls after a dropped connection. Fans predict each over for leaderboard points, chat with AI moderation, read AI commentary and ask questions answered from match data. It also has replay, a scorecard that works offline, and probabilities calibrated from Cricsheet data."
+6. Tick only the SPEC section 9 items this completes. Update AI_LOG, commit and push. Check that the live site comes back. Short summary.
+````
+
+**Response**
+
+The notice is in the page footer and on the sign-up form, and the docs are updated.
+
+- **Checks:** all 63 interface and offline tests pass, including axe, which checks contrast in light and dark. The notice fits at 360 px, and the build passes. I didn't run the rest of the suite.
+- **Docs:** SPEC and README have the Gemini terms, the limitation that the notice blocks nobody, your Render and Supabase figures, and the three-line description.
+- **Bandwidth:** the 151 MB is recorded as a total, not as proof of staying under 5 GB a month. That evidence row still says "Not run".
+- **Render hours: still blank.** Your message had the placeholder "[number from Render's Billing page]" instead of a number.
+
+**SPEC section 9:** 3 items newly ticked: the three-line description, Gemini eligibility, and README limitations with measured results. 4 are left:
+1. Live link in a private window, on a phone and after 30 idle minutes.
+2. Contract and 50-client tests on the live link, because of the close codes.
+3. Admin login sent privately.
+4. Account limits filled in, which needs only the Render hours.
+
+The live site was checked after this entry was committed.

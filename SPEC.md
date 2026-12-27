@@ -63,7 +63,13 @@ These are open conflicts, not solved problems. The README will report them with 
 | Full history for every client that asks for `since=0` | 5 GB of bandwidth a month | Every ball is sent, but heavy use could suspend the service (3.5) |
 | Persistent storage and a live link to 31 Jan | Supabase pauses a free project after a week of inactivity and allows 500 MB. We found no stated expiry | The match writes a ball every 2.5 s while the server is awake. Size is checked weekly, and we keep our own backups (section 5). A restore from them passed on 26 Dec |
 
-**Gemini eligibility: not verified yet.** India is on Google's [list of available regions](https://ai.google.dev/gemini-api/docs/available-regions). [Google's terms](https://ai.google.dev/gemini-api/terms) also set general conditions about where an app's users are and their age. Whether those affect this project is an open check (table below), not an established limitation. Nothing in the design depends on the answer yet.
+**Gemini eligibility: terms read on 27 Dec.** India is on Google's [list of available regions](https://ai.google.dev/gemini-api/docs/available-regions). [Google's terms](https://ai.google.dev/gemini-api/terms) also set these conditions:
+
+- Developers must be 18 or over.
+- Apps must not be aimed at under-18s, or likely to be used by them.
+- Users in the EEA, Switzerland and the UK need the paid service, which rule E excludes.
+
+So the page footer and the sign-up form say: "Demo for people aged 18 or over, outside the EEA, Switzerland and the UK." **Limitation:** the notice doesn't block anyone. Nothing checks a visitor's age or country.
 
 ### Limits: what is known and how
 
@@ -88,9 +94,17 @@ These are open conflicts, not solved problems. The README will report them with 
 |---|---|---|
 | Gemini free requests per minute (`GEMINI_RPM`) and per day (`GEMINI_RPD`) | AI Studio, Rate limit page | 15 a minute and 500 a day (as set in `.env`, 26 Dec) |
 | Gemini input tokens per minute (`GEMINI_TPM`) | Same page | 250,000 (as set in `.env`, 26 Dec) |
-| Gemini eligibility: the project is on the free tier, a test request works, and the terms' user-location and age conditions have been checked against this demo | AI Studio, and Google's terms | ______ |
+| Gemini eligibility: the project is on the free tier, a test request works, and the terms' user-location and age conditions have been checked against this demo | AI Studio, and Google's terms | Free tier, and requests work (26 Dec). Terms read on 27 Dec, and a notice added (above) |
 | Other free services in your Render workspace | Render | 5 web services (checked 23 Dec), to be suspended from 1 to 31 Jan (O2) |
 | Render free hours used in December | Render, Billing page | ______ |
+
+**Use so far, on 27 Dec**
+
+| Measure | Value |
+|---|---|
+| Render bandwidth, 24 to 27 Dec, load tests included | About 151 MB of 5 GB a month |
+| Render memory, highest on 27 Dec | 96 MB of 512 MB |
+| Live database on Supabase | 13 MB of 500 MB |
 
 **Third-party estimates: not used as design limits**
 
@@ -886,7 +900,7 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 |---|---|---|---|
 | Compressed full history works on Render | Throwaway local prototype only | On the deployed service with 241,920 test balls: every ball arrives once and in order; meanwhile 50 clients still get live balls within 1 s; memory stays under 512 MB; the first full download after a restart is timed, and a real browser and Node both read the whole response | **Not run** on Render. On this PC on 26 Dec, with 241,920 balls: 134.4 MB became 13.3 MB; the first download took 3.3 s, and later ones 0.04 s; live balls reached 50 clients within 121 ms; Node and Edge read it all. With 1,350,000 balls and two downloads at once: 750.8 MB became 74.1 MB in 18.8 s, live balls arrived within 16 ms, and memory peaked at 338 MB with Node's heap limited to 256 MB. On the live link on 26 Dec, one download of only 22,140 balls passed: every ball once and in order, 680,683 bytes in 4.8 s, with live balls at most 2.61 s apart |
 | Late commentary reaches clients after its block was compressed | Throwaway local prototype only | Lines are added to the first, a middle and the newest block, including during a download. The next full download contains each line on the right ball, with no ball missing or repeated. Connected clients get one `commentary` message per line, and a client that was offline gets the line after reconnecting | **Download part passed** on this PC on 26 Dec: lines added to the first, a middle and the newest block, also during a download, were on the right balls in the next one, with none missing or repeated. **Not run** on Render |
-| Bandwidth stays under 5 GB a month | None | Usage is measured over at least an hour with no visitors and an hour with 10, from Render's usage page. The monthly projection, plus 20 full downloads, is under 5 GB. The same test includes traffic to and from Supabase | **Not run** |
+| Bandwidth stays under 5 GB a month | None | Usage is measured over at least an hour with no visitors and an hour with 10, from Render's usage page. The monthly projection, plus 20 full downloads, is under 5 GB. The same test includes traffic to and from Supabase | **Not run.** Only a total is known: about 151 MB on Render from 24 to 27 Dec, load tests included |
 | Slow moderation can't let a sixth message through | Throwaway simulation of the rule only | Bursts of six, sent together and one after another, with moderation delays of 0, 1 and 1.9 s, a timeout and an AI error. The sixth always gets 429 and reaches nobody, the first five are handled normally, and sending works again after `Retry-After`. Repeated on the live link. Responses over the 2.5 s target are reported | **Partly passed** on 26 Dec. On this PC, with a simulated Gemini: all of it. On the live link: six messages one after another, twice, and the sixth got 429 and reached nobody. Slowest response 2.94 s and 2.36 s. **Not run** on the live link: six sent together |
 | Commentary batch size | Trial on 26 Dec, from a home computer | 20 batches in a row of the chosen size finish within 90 s with every line present | **Passed** for 500 on 26 Dec: 20 of 20, slowest 28.1 s, no line missing. 1,000 failed: one batch of 20 got HTTP 503 twice, and three took over 45 s. Not yet repeated from Render |
 
@@ -904,13 +918,13 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 - [x] ARCHITECTURE.md: diagram, data model, trade-offs
 - [x] Cricsheet credit in place
 - [ ] Admin login sent privately
-- [ ] Three-line description
+- [x] Three-line description
 - [x] No payment method on Render and no billing on the Gemini project
-- [ ] README states every limitation in section 1, with measured results
+- [x] README states every limitation in section 1, with measured results
 - [ ] Account limits in section 1 filled in
 - [x] A restore from the routine backups passed
 - [x] O2 decided, and O3 if work slipped
 - [x] Every row of "Evidence required" passed, or reported in the README as a limitation
 - [x] AI commentary share and delay measured on the live link
 - [x] Chat shows the AI processing notice
-- [ ] Gemini eligibility checked, and any notice it calls for added
+- [x] Gemini eligibility checked, and any notice it calls for added

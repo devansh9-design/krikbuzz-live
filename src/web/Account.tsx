@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { logIn, messageOf, signUp } from './api.js';
 import { clearSession, getSession, loadSession, saveSession, subscribe } from './session.js';
+import { WhoFor } from './WhoFor.js';
 
 export function Account() {
   const session = useSyncExternalStore(subscribe, getSession);
@@ -91,6 +92,7 @@ function AccountForm({ onDone }: { onDone(): void }) {
           maxLength={128}
         />
       </label>
+      {isNew && <WhoFor />}
       {error && (
         <p className="error" role="alert">
           {error}

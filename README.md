@@ -1,5 +1,7 @@
 # Krikbuzz Live
 
+Krikbuzz Live is a real-time match centre for simulated T20 cricket, with ball-by-ball scores that recover missed balls after a dropped connection. Fans predict each over for leaderboard points, chat with AI moderation, read AI commentary and ask questions answered from match data. It also has replay, a scorecard that works offline, and probabilities calibrated from Cricsheet data.
+
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
 **Status: all mandatory features are built and on the live link.** M3 and M5 are still in progress, for the reasons in the table below. The offline scorecard bonus is done. Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay, and a player's name opens their figures for the match. Watching never needs a login.
@@ -494,7 +496,7 @@ Two of four runs broke one limit each, a different one each time. The other two 
 - Run 4 had `LOG_BALL_TIMING` on. **The delay in that run came from the network, not the server or Supabase.** For 118 of 120 balls, every step on the server took under 10 ms. Typically the write took 6 ms, the commit 4 ms and the broadcast 2 ms. The slowest steps were a 15 ms wait for the lock and a 14 ms write. Balls still reached the clients 40 to 275 ms after `emittedAt`, and the slowest arrivals had normal server times. Runs 1 and 3 probably failed for the same reason, but they weren't timed.
 - The typical delay fell from about 600 ms to 100 ms between runs with a similar network round trip, so most of the earlier figure was probably a difference between the two clocks.
 - About 3.5 minutes into run 4, all 50 clients lost their connections at once and caught up by themselves. The server didn't restart or notice: it counted the dead connections as live for more than a minute and a half. The break was in the network, on either side of Render's proxy; which side isn't known.
-- The server used about 3% of its CPU allowance and at most 60 MB of memory, so it wasn't overloaded.
+- The server used about 3% of its CPU allowance and at most 60 MB of memory, so it wasn't overloaded. On 27 Dec, with every feature deployed, Render showed at most 96 MB of its 512 MB.
 - If many clients connect while the free server is asleep, Render may refuse them with 429 for a few minutes. Open the page and wait for the score before testing.
 
 **With 50 sign-ups: passed.** On 25 Dec 2026, 50 clients watched the live link for 300 s (119 balls), and 50 accounts were created all together during the run. 10 clients were cut off and reconnected.
@@ -679,7 +681,7 @@ The commentary lines were filler text. The third row is a worst case, because on
 | In batches of 480, nobody watching | 312 bytes | about 421 MB |
 | In batches of 12, always watched | 246 bytes | about 332 MB |
 
-Each ball's row is written again when it is reserved and when its line is saved, which leaves dead space. Most time will be unwatched, so expect close to 421 MB of Supabase's 500 MB for `balls` alone. That is above the 400 MB at which SPEC asks for a decision. The live figure must be checked as it grows.
+Each ball's row is written again when it is reserved and when its line is saved, which leaves dead space. Most time will be unwatched, so expect close to 421 MB of Supabase's 500 MB for `balls` alone. That is above the 400 MB at which SPEC asks for a decision. The live database was 13 MB in all on 27 Dec, a day after its reset. It must be checked as it grows.
 
 ## Test logins
 
@@ -737,12 +739,12 @@ The project uses only free services, so these requirements can't be guaranteed (
 | AI moderation of chat | The same quota, and a 2 s limit. Without an answer, local rules decide, which is not AI moderation | [In the live checks](#how-chat-is-checked), local rules decided for anything from none to probably all 5 of 5 clean messages, depending on how fast Gemini was |
 | Ask the match understood by AI | The same quota: 75 questions a day. After that, keywords, which understand less | [11 of 12 questions](#how-ask-the-match-works) understood by Gemini on the live link |
 | Every ball to 50 clients within 1 s | 0.1 CPU | [Passed](#load-test-live-link) on 27 Dec, at most 288 ms. 1 of the first 4 runs, on 24 Dec, broke this limit |
-| The full history for everyone who asks | 5 GB of bandwidth a month. Many full downloads could suspend the service until the next month | [One download](#download-sizes) of 22,140 balls: 0.68 MB. Monthly use hasn't been measured |
-| Storage and a live link to 31 Jan | Supabase allows 500 MB, and pauses a project after a week without activity | [About 421 MB](#measured-storage) expected by 31 Jan if play never stops, from local tests. The live size hasn't been measured |
+| The full history for everyone who asks | 5 GB of bandwidth a month. Many full downloads could suspend the service until the next month | [One download](#download-sizes) of 22,140 balls: 0.68 MB. Render counted about 151 MB of bandwidth in all from 24 to 27 Dec, load tests included. That isn't a monthly projection: play stopped for hours, and nobody downloaded the full history many times |
+| Storage and a live link to 31 Jan | Supabase allows 500 MB, and pauses a project after a week without activity | [About 421 MB](#measured-storage) expected by 31 Jan if play never stops, from local tests. The live database was 13 MB on 27 Dec, a day after its reset |
 
 - **Lost database:** everything since the last backup would be lost with it. Restoring to a PC works, but moving a backup to a new live database hasn't been rehearsed.
 - **Google may use what is sent.** On the free tier, chat messages and questions can be read by people and used to improve Google's products. The page says so.
-- **Gemini eligibility isn't confirmed.** Google's terms have conditions on where an app's users are and on their age. Whether they affect this demo hasn't been checked.
+- **The age and region notice doesn't block anyone.** Google's terms for the Gemini API were read on 27 Dec 2026. Developers must be 18 or over. Apps must not be aimed at under-18s, or likely to be used by them. Users in the EEA, Switzerland and the UK need the paid service, which this project doesn't use. So the footer and the sign-up form say "Demo for people aged 18 or over, outside the EEA, Switzerland and the UK." Nothing checks a visitor's age or country, so people outside those conditions can still sign up and use the AI features.
 
 ### Not proven yet
 
@@ -752,7 +754,7 @@ SPEC section 8 lists the evidence that is required. These parts are missing:
 |---|---|
 | The compressed full history works on Render at full size, 241,920 balls | **Not run** on Render. It passed on a PC. On the live link, only 22,140 balls were tested |
 | A late commentary line reaches everyone after its block was compressed | **Not run** on Render. The download part passed on a PC |
-| Bandwidth stays under 5 GB a month | **Not run** |
+| Bandwidth stays under 5 GB a month | **Not run** as required: an hour without visitors, an hour with 10, and a monthly projection. Only the total so far is known, about 151 MB from 24 to 27 Dec |
 | Slow moderation can't let a sixth message through | **Partly passed.** On the live link, six messages one after another were tested, but not six sent together. That passed on a PC, with a simulated Gemini |
 | 500 balls in one commentary request | **Passed** from a home computer. The 20 batches in a row weren't repeated from Render |
 

@@ -18,6 +18,7 @@ import { BlankBoard } from './Score.js';
 import { NOTHING_SAVED, startSaved, viewOfSaved, type Saved } from './saved.js';
 import { Scorecards, type Choice } from './Scorecard.js';
 import { useView, VIEWS, type ViewId } from './views.js';
+import { WhoFor } from './WhoFor.js';
 
 /** A saved match can stand in for the live one here. The other views need a connection. */
 const WORKS_OFFLINE: readonly ViewId[] = ['live', 'scorecard'];
@@ -226,8 +227,11 @@ export function App() {
         ))}
       </main>
       <footer>
-        Simulation calibrated with data from <a href="https://cricsheet.org">Cricsheet</a>,{' '}
-        <a href="https://opendatacommons.org/licenses/by/1-0/">ODC-By 1.0</a>
+        <WhoFor />
+        <p>
+          Simulation calibrated with data from <a href="https://cricsheet.org">Cricsheet</a>,{' '}
+          <a href="https://opendatacommons.org/licenses/by/1-0/">ODC-By 1.0</a>
+        </p>
       </footer>
     </div>
   );

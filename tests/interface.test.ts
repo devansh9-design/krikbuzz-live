@@ -135,6 +135,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
           await page.locator('.account summary').click();
           expect(await violations(page), 'login form').toEqual([]);
           expect(await smallTargets(page), 'login form').toEqual([]);
+          const notice = 'Demo for people aged 18 or over, outside the EEA, Switzerland and the UK.';
+          expect(await page.locator('footer').getByText(notice, { exact: true }).isVisible()).toBe(true);
+          expect(await page.locator('.account').getByText(notice).count()).toBe(0);
+          await page.getByRole('button', { name: 'Create an account' }).click();
+          expect(await page.locator('.account').getByText(notice, { exact: true }).isVisible()).toBe(true);
+          // axe checks the contrast of both.
+          expect(await violations(page), 'sign-up form').toEqual([]);
+          expect(await smallTargets(page), 'sign-up form').toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'sign-up form').toBeLessThanOrEqual(0);
+          if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/signup-${colorScheme}-${viewport.width}.png`, fullPage: true });
         }
         await page.context().close();
       }
