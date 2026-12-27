@@ -156,6 +156,8 @@ export function App() {
         <ReplayView
           replay={replay}
           player={player.current}
+          current={view.match}
+          isShown={isReplayShown}
           isCurrent={replay.startSeq === view.match.matchStartSeq}
           onCurrent={() => openReplay(view)}
         />

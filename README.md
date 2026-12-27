@@ -207,6 +207,7 @@ It compares the restored copy with the live database as it was at the last backu
 | `GET /api/matches/:id/chat` | The last 50 visible messages, oldest first |
 | `POST /api/matches/:id/ask` `{question}` | Login needed. 200 `{ answer, answerSource, refused, asOfSeq }`, also for a refusal, or 429 with `Retry-After` after 10 questions in a minute. A question has 1 to 300 characters |
 | `GET /api/matches` | `demo`, then `sandbox` |
+| `GET /api/matches/:id/history` | The last 20 finished matches, newest first: both teams and scores, result, venue, end time, and their first and last `seq` |
 | `GET /api/matches/:id/balls?since=&limit=` | Every stored ball after `since`, or at most `limit` of them. Without `limit`, responses above about 10 MB compressed are limited to 30 an hour for each address, then 429 with `Retry-After` |
 | `/ws?matchId=:id&since=` | WebSocket. Every stored ball after `since`, then live balls. Without `since`, live balls only |
 
@@ -321,9 +322,10 @@ Open the site once, and the scorecard can be opened again without a connection. 
 
 Choose the **Replay** tab. The current match plays again from its first ball, and the live score stays pinned at the top.
 
+- **Choose a match** opens a list with the current match first, then the last 20 finished ones. It loads only the chosen match's balls, at most 300 in a request. The list loads when it is opened, and again after another match has finished.
 - **Controls:** play, pause, speed (1x, 2x, 5x, 10x), and a jump to the first ball of any over bowled so far. 1x is one ball every 2.5 s, as live.
 - **Live balls** join the end of the current match. The replay stops at the last ball and says so.
-- **Earlier match** goes one match further back each time, as far as the very first. It asks for at most 300 balls at a time, and one request is normally enough for a match.
+- **Earlier match** goes one match further back each time, beyond those 20 too, as far as the very first. It asks for at most 300 balls at a time, and one request is normally enough for a match.
 - **Live** shows the latest ball at once, because the live connection never closed. Coming back to Replay goes on from the same ball.
 - **Current match** appears during an earlier match, and starts the current one from its first ball.
 - Balls in a replay aren't announced to screen readers. Loading, errors and the end are.

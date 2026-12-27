@@ -314,6 +314,46 @@ describe('whole matches', () => {
     for (const url of requests) expect(Number(url.searchParams.get('limit'))).toBeLessThanOrEqual(20);
   });
 
+  it('plays a finished match from the list, loading only its balls, at most 300 at a time', async () => {
+    const matches = await bowlMatches(4);
+    await bowl(9);
+    const hub = await startHub(store);
+    cleanups.push(hub.stop);
+    const listed = await store.getFinished();
+    expect(listed.map(({ matchStartSeq }) => matchStartSeq)).toEqual(matches.map((balls) => balls[0]!.seq).reverse());
+    const { player, states, now, loaded, ended } = openReplay(hub.port, await store.getMatch(), { ballMs: 0.5 });
+    await ended();
+    // Not the newest first, so nothing depends on the order.
+    for (const index of [2, 0, 3, 1]) {
+      const balls = matches[3 - index]!;
+      requests = [];
+      player.choose(listed[index]!);
+      expect(now()).toMatchObject({ loading: 'chosen' });
+      // A second choice waits for the first one.
+      player.choose(listed[0]!);
+      await loaded();
+      expect(now()).toMatchObject({ startSeq: balls[0]!.seq, total: balls.length, isComplete: true, isPlaying: true });
+      expect(requests.map(({ search }) => search)).toEqual([`?since=${balls[0]!.seq - 1}&limit=${balls.length}`]);
+      await ended();
+      checkPlayed(states, balls);
+    }
+    // The match before it still follows from "Earlier match".
+    player.earlier();
+    await loaded();
+    expect(now().startSeq).toBe(matches[1]![0]!.seq);
+
+    const small = openReplay(hub.port, await store.getMatch(), { pageSize: 50 });
+    await small.loaded();
+    requests = [];
+    small.player.choose(listed[1]!);
+    await small.loaded();
+    const { matchStartSeq, lastSeq } = listed[1]!;
+    expect(small.now().total).toBe(lastSeq - matchStartSeq + 1);
+    const asked = requests.map(({ searchParams }) => Number(searchParams.get('limit')));
+    expect(Math.max(...asked)).toBe(50);
+    expect(asked.reduce((total, limit) => total + limit, 0)).toBe(lastSeq - matchStartSeq + 1);
+  }, 60_000);
+
   it('jumps to every over of both innings, the last ones included, with the score at that ball', async () => {
     const [balls] = await bowlMatches(1);
     const hub = await startHub(store);
@@ -397,6 +437,27 @@ describe('when loading fails', () => {
     player.retry();
     await loaded();
     expect(now()).toMatchObject({ error: null, startSeq: 1, total: balls!.length });
+  });
+
+  it('keeps the current replay if a chosen match does not load, and retries that one', async () => {
+    const matches = await bowlMatches(2);
+    await bowl(5);
+    const hub = await startHub(store);
+    cleanups.push(hub.stop);
+    const { player, now, loaded, ended } = openReplay(hub.port, await store.getMatch());
+    await ended();
+    const { startSeq } = now();
+    intercept = () => Promise.reject(new Error('offline'));
+    player.choose((await store.getFinished())[1]!);
+    await loaded();
+    expect(now()).toMatchObject({ error: 'Could not reach the server.', startSeq, total: 5 });
+    // Live balls still join it.
+    player.add([await bowlNext(store)]);
+    expect(now().total).toBe(6);
+    intercept = null;
+    player.retry();
+    await loaded();
+    expect(now()).toMatchObject({ error: null, startSeq: 1, total: matches[0]!.length });
   });
 
   it('shows nothing more once it is closed', async () => {

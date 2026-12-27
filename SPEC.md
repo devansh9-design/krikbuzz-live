@@ -164,6 +164,7 @@ Paths, methods and request fields are [O]. Access rules are [Y], except admin-on
 | Endpoint | Access | Success | Why |
 |---|---|---|---|
 | `GET /api/matches/:id/chat` | Public | 200 `{ "messages": [ChatMessage] }`, last 50, oldest first | A refresh would lose the conversation |
+| `GET /api/matches/:id/history` | Public | 200 `{ "matches": [FinishedMatch] }`, the last 20 with a result, newest first. 404 for an unknown match centre | Replay lists the matches to choose from |
 | `GET /api/matches/:id/predictions` | Logged in | 200 `{ currentMatchStartSeq, predictions: [Prediction] }`, the caller's own, newest first | A refresh would lose them |
 | `limit` (1 to 1,000) and `userId` on `GET .../leaderboard` | Public | The top entries, plus that fan's own row if it is further down. Without `limit`, everyone | The page needs only the top 20 and the fan |
 | `limit` on `GET .../balls` (1 to 1,000) | Public | At most that many balls | Replay loads old matches in pieces. Without it, everything is returned |
@@ -176,6 +177,8 @@ Paths, methods and request fields are [O]. Access rules are [Y], except admin-on
 | `GET .../predictions?matchStartSeq=N` | Their predictions for that match, however old. 404 if no match starts at N; 400 if N is invalid |
 
 `currentMatchStartSeq` tells the app which ones are current. The last ball of a match scores its final over and starts the next match together, so without the completed match a fan could never see that result. Predictions are never deleted.
+
+**`FinishedMatch`** has `matchStartSeq`, `lastSeq`, `team1`, `team2`, `innings`, `result`, `venue` and `endedAt`. `innings` holds two entries, the side that batted first and then the other, each with `team`, `score`, `wickets` and `overs`. `lastSeq` is the match's last ball, so the app can ask for exactly that match's balls. The seed and the match's number are never included. The scores are counted from the stored balls by one query, which reads only those 20 matches and uses the shared database limit.
 
 **`since` over REST:** missing or 0 returns the full stored history, because the contract says "every ball after `seq`". Over WebSocket, 0 means the same: everything from the first ball. Only a missing `since` differs, because there it means live only (3.5). Nothing is left out or split into pages unless the caller sends `limit`.
 
@@ -335,7 +338,9 @@ These are two views in the browser. The server has no replay state, so one fan's
 
 **Opening Live:** the app reads `matchStartSeq`, loads the current match's balls once over REST to fill the scorecard, then connects with the highest `seq` it has, so no ball is missed between the two steps. If the match has no balls yet, it connects with `matchStartSeq - 1`. It shows the latest ball at once and doesn't animate the earlier ones.
 
-**Earlier matches:** the app pages backwards with `since` and `limit`, using `result` to find where each match ends.
+**Choosing a match [Y]:** Replay lists the current match first, then the last 20 finished ones from `GET .../history`. It loads only the chosen match's balls, at most 300 in a request.
+
+**Earlier matches:** the app also pages backwards with `since` and `limit`, using `result` to find where each match ends.
 
 **Reconnect is separate.** It happens automatically after a dropped connection, uses the last live `seq`, and never uses the replay position. "Back to Live" only changes the view.
 
@@ -846,6 +851,7 @@ Rules get unit tests; the pipeline and locking are tested against real Postgres.
 | `since` | WebSocket and REST return the **same balls** for 0 (everything, from `seq` 1) and for N, across match boundaries. Missing: live only over WebSocket, everything over REST. Beyond latest and invalid. REST with and without `limit`; with and without gzip; `seq` is a number, never text |
 | Long histories | 50 clients with `since=0` at 1 and 7 days of history: every ball from the first, in order, then live; other fans still within 1 s. **Run locally**, because one 7-day run would send 4.9 to 6.1 GB |
 | Live and Replay | Replay paused, sped up and moved while live balls continue; return to Live shows the latest ball; a drop during Replay recovers the live feed |
+| Match history | Compared with a count of the balls as they were bowled: none, 3 and 23 matches, a tie, all out, `sandbox`; no seed or match number |
 | Match cycles | Result saved, new match starts within 3 s, `seq` continues, old balls still available, each match has a new seed |
 | T20 rules | All out, 20 overs, target passed mid-over, tie, wides, no-balls, free hit, free hit carried over by a wide or no-ball, bowler limits; `overs` text |
 | Prediction locking | Submissions as an over starts; only the next over accepted; over 1 of each innings; over 21 gets 400 |

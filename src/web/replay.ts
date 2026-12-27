@@ -3,7 +3,7 @@
 // tests run exactly this code against a real server.
 
 import { addBall, newScoreboard, scoreFields, type ScoreFields } from '../shared/scoreboard.js';
-import type { Ball, CommentaryEvent, Match } from '../shared/types.js';
+import type { Ball, CommentaryEvent, FinishedMatch, Match } from '../shared/types.js';
 import { getBallsAfter, messageOf } from './api.js';
 import { SHOWN_BALLS, withLine } from './commentary-feed.js';
 import { getMatchBefore } from './earlier.js';
@@ -17,6 +17,9 @@ export const PAGE_SIZE = 300;
 
 export type OverName = Pick<Ball, 'innings' | 'over'>;
 
+/** What is needed to load a finished match, and nothing after it. */
+export type MatchRange = Pick<FinishedMatch, 'matchStartSeq' | 'lastSeq'>;
+
 export interface ReplayScore extends ScoreFields {
   team1: string | null;
   team2: string | null;
@@ -26,7 +29,7 @@ export interface ReplayScore extends ScoreFields {
 export interface ReplayState {
   /** The seq of the replayed match's first ball. */
   startSeq: number;
-  loading: 'match' | 'earlier' | null;
+  loading: 'match' | 'earlier' | 'chosen' | null;
   error: string | null;
   /** False after an error in this match's own balls: it must be loaded again first. */
   canGoEarlier: boolean;
@@ -70,6 +73,8 @@ export interface Replay {
   jumpTo(over: OverName): void;
   /** Loads the match before this one. */
   earlier(): void;
+  /** Loads a finished match. The one on screen stays until it is here. */
+  choose(match: MatchRange): void;
   /** Repeats the load that failed. */
   retry(): void;
   /** While its view is hidden, a replay that is playing waits, then goes on from the same ball. */
@@ -97,6 +102,8 @@ export function startReplay(options: ReplayOptions): Replay {
   let loading: ReplayState['loading'] = null;
   let error: string | null = null;
   let failed: ReplayState['loading'] = null;
+  /** The finished match chosen last, for a retry. */
+  let chosen: MatchRange | null = null;
   /** Live balls and lines that arrive during a load, whose response may not include them. */
   let waiting: Ball[] = [];
   let lines: CommentaryEvent[] = [];
@@ -158,7 +165,7 @@ export function startReplay(options: ReplayOptions): Replay {
     moveTo(Math.min(1, balls.length));
   }
 
-  async function run(kind: 'match' | 'earlier', load: () => Promise<void>): Promise<void> {
+  async function run(kind: NonNullable<ReplayState['loading']>, load: () => Promise<void>): Promise<void> {
     loading = kind;
     error = null;
     failed = null;
@@ -189,13 +196,31 @@ export function startReplay(options: ReplayOptions): Replay {
     if (position === 0) begin();
   });
 
-  const loadEarlier = () => run('earlier', async () => {
-    const found = await getMatchBefore(origin, match.id, startSeq, pageSize);
-    if (stopped) return;
+  /** Plays another match from its first ball. */
+  function replaceWith(found: Ball[]): void {
     balls = found;
     startSeq = balls[0]?.seq ?? startSeq;
     lines.forEach(setLine);
     begin();
+  }
+
+  const loadEarlier = () => run('earlier', async () => {
+    const found = await getMatchBefore(origin, match.id, startSeq, pageSize);
+    if (!stopped) replaceWith(found);
+  });
+
+  const loadChosen = ({ matchStartSeq, lastSeq }: MatchRange) => run('chosen', async () => {
+    const found: Ball[] = [];
+    let since = matchStartSeq - 1;
+    while (since < lastSeq) {
+      const page = await getBallsAfter(origin, match.id, since, Math.min(pageSize, lastSeq - since));
+      if (stopped) return;
+      // Only if the database was restored since the list was loaded.
+      if (page.length === 0) throw new Error('The match is not there any more');
+      found.push(...page);
+      since = page.at(-1)!.seq;
+    }
+    replaceWith(found);
   });
 
   /** Adds the balls that come next in this match, and ignores all others. */
@@ -239,9 +264,15 @@ export function startReplay(options: ReplayOptions): Replay {
     earlier() {
       if (startSeq > 1 && loading === null && failed !== 'match') void loadEarlier();
     },
+    choose(wanted) {
+      if (loading !== null) return;
+      chosen = wanted;
+      void loadChosen(wanted);
+    },
     retry() {
       if (failed === 'match') void loadMatch();
       else if (failed === 'earlier') void loadEarlier();
+      else if (failed === 'chosen') void loadChosen(chosen!);
     },
     setShown(shown) {
       if (shown === isShown) return;

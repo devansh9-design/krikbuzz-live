@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { openStore } from '../src/server/store.js';
 import type { RunningServer } from '../src/server/server.js';
 import { scorecardOf } from '../src/shared/scorecard.js';
-import type { Match, MatchesResponse } from '../src/shared/types.js';
+import type { Match, MatchesResponse, MatchHistoryResponse } from '../src/shared/types.js';
 import { VIEWS, type ViewId } from '../src/web/views.js';
 import { openBrowser } from './browser.js';
 import { addFans, ballsOverRest, bowlNext, newTestPool, startTestServer, wipe, type Fan } from './helpers.js';
@@ -132,7 +132,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
           await expect.poll(inSight, { message: where }).toBe(true);
         }
         if (!isLoggedIn) {
-          await page.locator('summary').click();
+          await page.locator('.account summary').click();
           expect(await violations(page), 'login form').toEqual([]);
           expect(await smallTargets(page), 'login form').toEqual([]);
         }
@@ -195,7 +195,7 @@ it('changes views without a new connection, a reload or losing anything typed', 
 it('keeps what is typed in the login form', async () => {
   const page = await open();
   await isLive(page);
-  await page.locator('summary').click();
+  await page.locator('.account summary').click();
   await page.getByLabel('Email').fill('asha@example.com');
   await go(page, 'chat');
   await go(page, 'live');
@@ -471,6 +471,89 @@ it('pauses a replay while another view is open, and keeps its place', async () =
   await replay.getByRole('button', { name: 'Current match' }).click();
   await replay.getByText('Replay: current match').waitFor();
   expect(await replay.getByRole('button', { name: 'Current match' }).count()).toBe(0);
+});
+
+it('lists the finished matches in Replay, and plays the chosen one, by keyboard', async () => {
+  const page = await open('#replay', { colorScheme: 'dark' });
+  await isLoaded(page, 'replay');
+  const picker = page.locator('.picker');
+  await picker.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  const { matches } = (await (await fetch(`http://localhost:${server.port}/api/matches/demo/history`)).json()) as MatchHistoryResponse;
+  const choices = picker.getByRole('button');
+  await expect.poll(() => choices.count()).toBe(matches.length + 1);
+  expect(await choices.first().innerText()).toContain('Current match');
+  expect(await choices.first().getAttribute('aria-current')).toBe('true');
+  const [match] = matches;
+  const row = await choices.nth(1).innerText();
+  for (const text of [match!.result, match!.venue, ...match!.innings.map(({ score, wickets }) => `${score}/${wickets}`)]) expect(row).toContain(text);
+  expect(await violations(page)).toEqual([]);
+
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/balls')) asked.push(new URL(request.url()).search);
+  });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await view(page, 'replay').getByText('Replay: earlier match').waitFor();
+  expect(asked).toEqual([`?since=${match!.matchStartSeq - 1}&limit=${match!.lastSeq - match!.matchStartSeq + 1}`]);
+  expect(await picker.evaluate((each) => (each as HTMLDetailsElement).open)).toBe(false);
+  expect(await page.evaluate(() => document.activeElement!.textContent)).toBe('Choose a match');
+  // The list is still there, with no new request, and marks what is playing.
+  await page.keyboard.press('Enter');
+  expect(await choices.nth(1).getAttribute('aria-current')).toBe('true');
+  await choices.first().click();
+  await view(page, 'replay').getByText('Replay: current match').waitFor();
+});
+
+it('says when the list of matches is loading, empty or failed, and fits 20 long ones', async () => {
+  const page = await open();
+  let answer: 'wait' | 'fail' | 'empty' | 'full' = 'wait';
+  const innings = (team: string, wickets: number) => ({ team, score: 218, wickets, overs: '20.0' });
+  const full = Array.from({ length: 20 }, (_, index) => ({
+    matchStartSeq: 5000 - index * 250, lastSeq: 5249 - index * 250, team1: 'Midnight Badgers', team2: 'Copper Herons',
+    innings: [innings('Midnight Badgers', 10), innings('Copper Herons', 10)],
+    result: 'Midnight Badgers won by 10 wickets', venue: 'Lantern Hill Stadium', endedAt: '2026-12-27T10:00:00.000Z',
+  }));
+  await page.route('**/history', (route) => {
+    if (answer === 'wait') return new Promise<void>(() => {});
+    if (answer === 'fail') return route.abort();
+    return route.fulfill({ json: { matches: answer === 'full' ? full : [] } });
+  });
+  await go(page, 'replay');
+  await isLoaded(page, 'replay');
+  const picker = page.locator('.picker');
+  const reopen = async () => {
+    for (let press = 0; press < 2; press++) await picker.locator('summary').click();
+  };
+  await picker.locator('summary').click();
+  await picker.getByText('Loading finished matches…').waitFor();
+  // The current match can be chosen meanwhile.
+  expect(await picker.getByRole('button').count()).toBe(1);
+
+  answer = 'fail';
+  await reopen();
+  await picker.getByRole('alert').waitFor();
+  expect(await picker.getByRole('alert').innerText()).toContain('Could not reach the server.');
+  expect(await violations(page)).toEqual([]);
+  answer = 'empty';
+  await picker.getByRole('button', { name: 'Try again' }).click();
+  await picker.getByText('No match has finished yet.').waitFor();
+  expect(await picker.getByRole('alert').count()).toBe(0);
+  expect(await violations(page)).toEqual([]);
+
+  answer = 'full';
+  await page.reload();
+  await isLoaded(page, 'replay');
+  await picker.locator('summary').click();
+  await expect.poll(() => picker.getByRole('button').count()).toBe(21);
+  expect(await violations(page)).toEqual([]);
+  expect(await smallTargets(page)).toEqual([]);
+  const tooWide = await picker.evaluate((each) => [each, ...each.querySelectorAll('*')]
+    .filter((part) => !part.closest('.hidden') && part.clientWidth > 0 && part.scrollWidth > part.clientWidth + 1).map((part) => part.outerHTML.slice(0, 80)));
+  expect(tooWide).toEqual([]);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/picker.png` });
 });
 
 it('has a loading state and an error with a retry in every view', async () => {

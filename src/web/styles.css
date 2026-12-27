@@ -875,6 +875,54 @@ dt {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+/* ---- Replay's list of matches */
+
+.picker {
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.picker > :not(ul) {
+  padding: 10px 12px;
+}
+
+.picker summary::after {
+  float: right;
+  content: '▼' / '';
+}
+
+.picker[open] summary::after {
+  content: '▲' / '';
+}
+
+.picker ul {
+  display: grid;
+  gap: 8px;
+  max-height: 380px;
+  padding: 4px 12px 12px;
+  overflow-y: auto;
+}
+
+.picker li button {
+  display: grid;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.picker button[aria-current] {
+  border-left-width: 8px;
+}
+
+.innings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
 /* ---- Offline, and the two matches of the scorecard */
 
 .needs {

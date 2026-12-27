@@ -1564,3 +1564,25 @@ Each batter on the board now has a second line with fours, sixes and strike rate
 - **Checks:** all 32 interface and offline tests pass, including axe in light and dark, which checks the 4.5:1 contrast. The build passes. I didn't rerun the rest of the suite.
 
 The six pictures are in `D:\KrikBuzz\trial-output\scoreboard-pictures`, which Git already ignores. They show a simulated match with sample chat, leaderboard and commentary text.
+
+## 27 Dec 2026, names that fit any system font, and the scoreboard goes live
+
+**Prompt**
+
+````text
+On ui-scoreboard: the test "fits the longest names at 360 px" fails with a wider system font (Inter): in Replay, .player is wider than its space. Make it fit with any system font: use a slightly smaller name on narrow boards, and as a last resort shorten it with "…" while screen readers still get the full name. Row height must not change. Extend the test to use a font about 10% wider.
+
+Run the interface and offline tests, axe and the build. If they pass, commit, merge into main and push. When Render serves it, check all six views on the live link, that balls keep arriving, and that offline still works. Close the page. Short summary.
+````
+
+**Response**
+
+The names now fit, and the scoreboard look is live. It is commit `4425fe4`, merged into `main` and pushed. Render was serving it by 12:37 IST.
+
+- **Fix:** Replay's narrower board uses 16 px names instead of 18 px, and 12 px for the line below instead of 13 px. If a font is still too wide, the text ends in "…" on screen only, so screen readers get all of it. The row height is unchanged.
+- **Test:** it now also uses the device's font made 10% wider, where everything must fit, and 50% wider, where the name must shorten. Without the fix, it fails in Replay as you saw. I widened the usual font and didn't test with Inter itself.
+- **Local checks:** all 32 interface and offline tests pass, including axe, and so does the build. I didn't rerun the rest of the suite.
+- **Live link, at 360 px and logged out:** all six views load with no axe problems, sideways scrolling or page errors. 16 balls in a row arrived (4159 to 4174), at most 2.8 s apart. Offline, after a reload, Live and Scorecard showed the saved match, and the page went live again by itself. The page is closed.
+- **Not checked live:** predicting, chatting and asking while logged in.
+
+This exchange is added to AI_LOG.md but not committed, because it came after the commit.

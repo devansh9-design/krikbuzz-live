@@ -3,7 +3,7 @@ import { createGzip } from 'node:zlib';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type {
-  AskResponse, AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardResponse, MatchesResponse, MatchId, Prediction,
+  AskResponse, AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardResponse, MatchesResponse, MatchHistoryResponse, MatchId, Prediction,
   PredictionsResponse, SimulateResponse, User,
 } from '../shared/types.js';
 import type { Accounts } from './accounts.js';
@@ -192,6 +192,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
       limit(() => stores.sandbox.getMatch()),
     ]),
   }));
+
+  app.get('/api/matches/:id/history', async (request): Promise<MatchHistoryResponse> => {
+    const store = stores[matchIdOf(request)];
+    return { matches: await limit(() => store.getFinished()) };
+  });
 
   app.post(
     '/api/matches/:id/predictions',

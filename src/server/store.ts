@@ -3,9 +3,9 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { bucketOf } from '../shared/predictions.js';
-import { BALLS_PER_OVER, MAX_WICKETS } from '../shared/rules.js';
+import { BALLS_PER_OVER, formatOvers, MAX_WICKETS } from '../shared/rules.js';
 import { scoreFields } from '../shared/scoreboard.js';
-import type { Ball, Match, MatchId, OverResult, SimulateResponse } from '../shared/types.js';
+import type { Ball, FinishedMatch, Match, MatchId, OverResult, SimulateResponse } from '../shared/types.js';
 import { inTransaction, migrate, toNumber, type Queryable } from './db.js';
 import {
   battingTeam,
@@ -30,6 +30,8 @@ export interface MatchStore {
   /** Stored balls after `since`, in order. */
   getBalls(since: number, limit: number): Promise<Ball[]>;
   getLast(): Promise<LastBall>;
+  /** The last 20 matches that have a result, newest first. */
+  getFinished(): Promise<FinishedMatch[]>;
   /**
    * Saves and returns the next delivery. If the last ball isn't `expectedSeq`, another server
    * has bowled since: nothing is saved, and the answer is "stale". It is "idle" if no match
@@ -117,6 +119,7 @@ export async function openStore(pool: pg.Pool, id: MatchId = 'demo'): Promise<Ma
     getMatch: () => readMatch(pool, id),
     getBalls: (since, limit) => readBalls(pool, id, since, limit),
     getLast: () => readLast(pool, id),
+    getFinished: () => readFinished(pool, id),
     async bowl(expectedSeq, mark) {
       const saved = await bowlOnce(expectedSeq, mark);
       if (typeof saved === 'string') return saved;
@@ -351,7 +354,48 @@ async function readLast(db: Queryable, id: MatchId): Promise<LastBall> {
   return { seq: toNumber(row.last_seq), emittedAt: row.emitted_at };
 }
 
-// The two reads below feed the API and the WebSocket, so neither may select the seed.
+const FINISHED_SHOWN = 20;
+
+// The reads below feed the API and the WebSocket, so none may select the seed.
+
+/** Both keys are used from their end, so the time doesn't grow with the number of matches played. */
+async function readFinished(db: Queryable, id: MatchId): Promise<FinishedMatch[]> {
+  const { rows } = await db.query(
+    `SELECT c.first_seq, c.team1, c.team2, c.toss_winner, c.toss_decision, c.venue, c.result, c.ended_at, b.*
+     FROM (SELECT match_id, cycle_no, first_seq, team1, team2, toss_winner, toss_decision, venue, result, ended_at
+           FROM match_cycles WHERE match_id = $1 AND result IS NOT NULL
+           ORDER BY cycle_no DESC LIMIT $2) c
+     LEFT JOIN match_cycles following
+       ON following.match_id = c.match_id AND following.cycle_no = c.cycle_no + 1
+     CROSS JOIN LATERAL (
+       SELECT max(seq) AS last_seq,
+         coalesce(sum(runs) FILTER (WHERE innings = 1), 0)::integer AS score1,
+         coalesce(sum(runs) FILTER (WHERE innings = 2), 0)::integer AS score2,
+         (count(wicket_kind) FILTER (WHERE innings = 1))::integer AS wickets1,
+         (count(wicket_kind) FILTER (WHERE innings = 2))::integer AS wickets2,
+         (count(*) FILTER (WHERE innings = 1 AND legal_ball))::integer AS legal1,
+         (count(*) FILTER (WHERE innings = 2 AND legal_ball))::integer AS legal2
+       FROM balls
+       WHERE match_id = c.match_id AND seq >= c.first_seq
+         AND seq < coalesce(following.first_seq, 9223372036854775807)
+     ) b
+     ORDER BY c.cycle_no DESC`,
+    [id, FINISHED_SHOWN],
+  );
+  return rows.map((row) => ({
+    matchStartSeq: toNumber(row.first_seq),
+    lastSeq: toNumber(row.last_seq),
+    team1: row.team1,
+    team2: row.team2,
+    innings: [
+      { team: battingTeam(tossOf(row), 1), score: row.score1, wickets: row.wickets1, overs: formatOvers(row.legal1) },
+      { team: battingTeam(tossOf(row), 2), score: row.score2, wickets: row.wickets2, overs: formatOvers(row.legal2) },
+    ],
+    result: row.result,
+    venue: row.venue,
+    endedAt: row.ended_at.toISOString(),
+  }));
+}
 
 async function readMatch(db: Queryable, id: MatchId): Promise<Match> {
   const { rows } = await db.query(

@@ -91,6 +91,33 @@ export interface MatchesResponse {
   matches: Match[];
 }
 
+export interface InningsScore {
+  team: string;
+  score: number;
+  wickets: number;
+  overs: string;
+}
+
+/** A match that has its result. */
+export interface FinishedMatch {
+  matchStartSeq: number;
+  /** Its last ball, so that a replay can load this match's balls and no others. */
+  lastSeq: number;
+  team1: string;
+  team2: string;
+  /** The side that batted first, then the other. */
+  innings: [InningsScore, InningsScore];
+  result: string;
+  venue: string;
+  /** ISO 8601, UTC. */
+  endedAt: string;
+}
+
+export interface MatchHistoryResponse {
+  /** The last 20, newest first. */
+  matches: FinishedMatch[];
+}
+
 export interface BallsResponse {
   balls: Ball[];
 }

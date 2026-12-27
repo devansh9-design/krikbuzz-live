@@ -1,7 +1,7 @@
 import type { Bucket, OpenOver } from '../shared/predictions.js';
 import type {
-  AskResponse, AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, LeaderboardEntry, LeaderboardResponse, Match,
-  MatchesResponse, Prediction, PredictionsResponse,
+  AskResponse, AuthResponse, Ball, BallsResponse, ChatMessage, ChatResponse, ErrorResponse, FinishedMatch, LeaderboardEntry, LeaderboardResponse, Match,
+  MatchesResponse, MatchHistoryResponse, Prediction, PredictionsResponse,
 } from '../shared/types.js';
 import { clearSession, getToken } from './session.js';
 
@@ -72,6 +72,11 @@ export async function getMatch(origin: string): Promise<Match> {
 export async function getBallsAfter(origin: string, id: string, since: number, limit?: number): Promise<Ball[]> {
   const most = limit === undefined ? '' : `&limit=${limit}`;
   return (await request<BallsResponse>(origin, `/api/matches/${id}/balls?since=${since}${most}`)).balls;
+}
+
+/** The last 20 finished matches, newest first. */
+export async function getHistory(origin: string, id: string): Promise<FinishedMatch[]> {
+  return (await request<MatchHistoryResponse>(origin, `/api/matches/${id}/history`)).matches;
 }
 
 export const signUp = (origin: string, details: { email: string; password: string; name: string }) =>

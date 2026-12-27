@@ -156,10 +156,12 @@ Balls carry no score, so the page works it out from the current match's balls. T
 
 Replay is only a second view in the browser (`src/web/replay.ts` and `src/web/ReplayView.tsx`). The server doesn't know about it.
 
+**The list of matches** (`src/web/MatchPicker.tsx`) comes from one query, `readFinished` in `src/server/store.ts`. It takes the last 20 results from the end of the primary key of `match_cycles`, and counts each match's score from its range of `seq` in `balls`. On this computer it took about 5 ms with 1,012 matches and 241,920 balls. The time doesn't grow with the history, so the result isn't kept in memory.
+
 1. It loads the match from its first ball with `GET .../balls`, at most 300 at a time, and stops at the ball with a `result`.
 2. The live feed (`src/web/feed.ts`) runs on unchanged in both views. It passes each live ball and commentary line to the replay, which can't affect the feed. Balls that arrive during a load wait until it has finished, then join if they come next.
 3. The score at any position is worked out by `src/shared/scoreboard.ts` from the first ball up to that one, so jumping to an over needs no request.
-4. An earlier match ends just before the replayed one starts. The replay reads backwards from there until it finds the `result` before that match.
+4. An earlier match ends just before the replayed one starts. The replay reads backwards from there until it finds the `result` before that match. One chosen from the list has a known first and last `seq`, so exactly those balls are requested.
 
 After a reconnect, the feed recovers from its own last `seq`, and the replay rereads only its lines that are missing. If the database was restored, the replay starts again with the current match, because the replayed balls may be gone. While another view is open, a replay's timer stops.
 
