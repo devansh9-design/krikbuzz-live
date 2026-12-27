@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { BUCKETS, openOver, type Bucket, type OpenOver } from '../shared/predictions.js';
 import type { LeaderboardEntry, Match, Prediction } from '../shared/types.js';
 import { messageOf, savePrediction } from './api.js';
@@ -19,18 +19,36 @@ export function Predictions({ view, results, onRetry, onSaved, onRefused }: {
   const session = useSyncExternalStore(subscribe, getSession);
   const userId = useSyncExternalStore(subscribe, getUserId);
   return (
-    <>
-      {session ? (
-        <>
-          {/* A new login starts with a clean panel. */}
-          <PredictPanel key={userId} view={view} results={results} onSaved={onSaved} onRefused={onRefused} />
-          <MyPredictions results={results} onRetry={onRetry} />
-        </>
-      ) : (
-        <p>Log in at the top of the page to predict the runs in the next over.</p>
-      )}
+    <div className="columns">
+      <div className="column">
+        {session ? (
+          <>
+            {/* A new login starts with a clean panel. */}
+            <PredictPanel key={userId} view={view} results={results} onSaved={onSaved} onRefused={onRefused} />
+            <MyPredictions results={results} onRetry={onRetry} />
+          </>
+        ) : (
+          <p>Log in at the top of the page to predict the runs in the next over.</p>
+        )}
+      </div>
       <Leaderboard entries={results.leaderboard} error={results.leaderboardError} userId={userId} onRetry={onRetry} />
-    </>
+    </div>
+  );
+}
+
+/** The next over's pick, in one line of the Live view. */
+export function PredictStrip({ view, results, isOffline, onSaved, onRefused }: PanelProps & { isOffline: boolean }) {
+  const session = useSyncExternalStore(subscribe, getSession);
+  const userId = useSyncExternalStore(subscribe, getUserId);
+  if (session && !isOffline) {
+    return <PredictPanel key={userId} view={view} results={results} onSaved={onSaved} onRefused={onRefused} isStrip />;
+  }
+  const open = openOverOf(view);
+  return (
+    <section aria-label="Predict the next over" className="strip">
+      <h3>{open ? `Predict over ${open.over}` : 'Predict'}</h3>
+      <p>{isOffline ? 'Predicting needs a connection.' : 'Log in at the top of the page to pick its runs.'}</p>
+    </section>
   );
 }
 
@@ -46,12 +64,18 @@ const isSame = (a: OpenOver, b: OpenOver) => a.innings === b.innings && a.over =
 const isRecent = (match: Match, { innings, over }: OpenOver) =>
   match.currentInnings === innings && match.currentOver <= over;
 
-function PredictPanel({ view, results, onSaved, onRefused }: {
+interface PanelProps {
   view: FeedView;
   results: ResultsState;
   onSaved(prediction: Prediction): void;
   onRefused(): void;
-}) {
+}
+
+/** In the Live view it is a strip, without live regions of its own: the focus moves to the pick instead. */
+function PredictPanel({ view, results, onSaved, onRefused, isStrip = false }: PanelProps & { isStrip?: boolean }) {
+  // The Live and Predict views each have one.
+  const id = useId();
+  const status = isStrip ? undefined : 'status';
   const [sending, setSending] = useState<Bucket | null>(null);
   const [problem, setProblem] = useState<(OpenOver & { text: string }) | null>(null);
   const area = useRef<HTMLElement>(null);
@@ -84,18 +108,25 @@ function PredictPanel({ view, results, onSaved, onRefused }: {
   }
 
   return (
-    <section ref={area} aria-labelledby="predict-title" className="panel" tabIndex={-1}>
-      <h3 id="predict-title">{open ? `Over ${open.over}` : 'Next over'}</h3>
+    <section
+      ref={area}
+      aria-labelledby={`${id}title`}
+      aria-describedby={pick ? `${id}pick` : undefined}
+      className={isStrip ? 'strip' : 'panel'}
+      tabIndex={-1}
+    >
+      <h3 id={`${id}title`}>{open ? `${isStrip ? 'Predict over' : 'Over'} ${open.over}` : 'Next over'}</h3>
       {!open && <p>No over is open. The next one opens when a new innings starts.</p>}
-      {open && !pick && !mine && !mineError && <p role="status">Loading your predictions…</p>}
+      {open && !pick && !mine && !mineError && <p role={status}>Loading your predictions…</p>}
       {open && !pick && (mine || mineError) && (
         <>
-          <p id="predict-help">How many runs in over {open.over}, extras included?</p>
-          <div className="buckets" role="group" aria-describedby="predict-help" aria-busy={sending !== null}>
+          <p id={`${id}help`} className={isStrip ? 'hidden' : undefined}>How many runs in over {open.over}, extras included?</p>
+          <div className="buckets" role="group" aria-describedby={`${id}help`} aria-busy={sending !== null}>
             {BUCKETS.map((bucket) => (
               <button
                 key={bucket}
                 type="button"
+                className="tile"
                 aria-label={`${bucket} runs in over ${open.over}`}
                 aria-disabled={sending !== null}
                 onClick={() => void submit(bucket)}
@@ -106,10 +137,10 @@ function PredictPanel({ view, results, onSaved, onRefused }: {
           </div>
         </>
       )}
-      <p role="status">
+      <p id={`${id}pick`} role={status} className="pick">
         {pick && (
           <>
-            Your pick for over {pick.over}: <strong>{pick.bucket}</strong> runs
+            {isStrip ? 'Your pick:' : `Your pick for over ${pick.over}:`} <strong className="tile">{pick.bucket}</strong> runs
           </>
         )}
       </p>

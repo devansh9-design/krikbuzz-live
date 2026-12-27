@@ -106,7 +106,7 @@ function AskForm({ draft, setDraft, matchId }: { draft: string; setDraft(text: s
   }
 
   return (
-    <form className="ask-form" onSubmit={submit} aria-busy={isAsking}>
+    <form className="ask-form columns" onSubmit={submit} aria-busy={isAsking}>
       <div className="examples" role="group" aria-label="Example questions">
         {EXAMPLES.map((question) => (
           <button key={question} type="button" className="example" aria-disabled={isBusy} onClick={() => askExample(question)}>
@@ -114,32 +114,34 @@ function AskForm({ draft, setDraft, matchId }: { draft: string; setDraft(text: s
           </button>
         ))}
       </div>
-      <label>
-        Your question
-        <input
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          // Not disabled, which would lose the focus.
-          readOnly={isAsking}
-          autoComplete="off"
-          enterKeyHint="send"
-          aria-invalid={isTooLong}
-          aria-describedby="ask-count ask-notice"
-        />
-      </label>
-      <div className="actions">
-        <span id="ask-count" className={isTooLong ? 'error' : 'muted'}>
-          {length}/{MAX_CHAT_LENGTH} characters{isTooLong && ', too long'}
-        </span>
-        <button type="submit" aria-disabled={cannotAsk}>
-          {isAsking ? 'Asking…' : wait > 0 ? `Wait ${wait} s` : 'Ask'}
-        </button>
+      <div className="column">
+        <label>
+          Your question
+          <input
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            // Not disabled, which would lose the focus.
+            readOnly={isAsking}
+            autoComplete="off"
+            enterKeyHint="send"
+            aria-invalid={isTooLong}
+            aria-describedby="ask-count ask-notice"
+          />
+        </label>
+        <div className="actions">
+          <span id="ask-count" className={isTooLong ? 'error' : 'muted'}>
+            {length}/{MAX_CHAT_LENGTH} characters{isTooLong && ', too long'}
+          </span>
+          <button type="submit" aria-disabled={cannotAsk}>
+            {isAsking ? 'Asking…' : wait > 0 ? `Wait ${wait} s` : 'Ask'}
+          </button>
+        </div>
+        <div role="status">
+          {isAsking && <p>Finding the answer…</p>}
+          {answered && <Answer answered={answered} />}
+        </div>
+        {problem && <p className="error" role="alert">{problem}</p>}
       </div>
-      <div role="status">
-        {isAsking && <p>Finding the answer…</p>}
-        {answered && <Answer answered={answered} />}
-      </div>
-      {problem && <p className="error" role="alert">{problem}</p>}
     </form>
   );
 }

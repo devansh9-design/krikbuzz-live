@@ -5,10 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- The service worker knows the page by this name. -->
     <meta name="application-name" content="Krikbuzz Live" />
-    <meta name="theme-color" content="#12613a" />
+    <meta name="theme-color" content="#17402c" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Also names the font here: the service worker checks that the page has every built file. -->
+    <link rel="preload" href="./fonts/bebas-neue-latin-400.woff2" as="font" type="font/woff2" crossorigin />
     <title>Krikbuzz Live</title>
   </head>
   <body>

@@ -1,70 +1,26 @@
-import { useId, useMemo } from 'react';
+import { useId } from 'react';
 import type { Ball } from '../shared/types.js';
-import { BallMarks } from './Score.js';
+import { BallMarks, count, RunsFor, type Figures, type Score } from './Score.js';
 import { Column, rate, Sum } from './Scorecard.js';
-import { summaryOf } from './summary-of.js';
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-
-/** Who is batting and bowling, and how the innings is going. Not a live region: it changes with every ball. */
-export function Summary({ balls }: { balls: readonly Ball[] }) {
+/**
+ * What the board, the rates and the over above it leave out, so no figure is on screen twice.
+ * Not a live region: it changes with every ball.
+ */
+export function Summary({ match, figures: { summary }, latest, previousResult = null }: {
+  match: Score;
+  figures: Figures;
+  latest: Ball | null;
+  previousResult?: string | null;
+}) {
   // The Live and Replay views each have one.
   const id = useId();
-  const summary = useMemo(() => summaryOf(balls), [balls]);
-  if (!summary) return null;
-  const { batters, bowlers, partnership, lastWicket, lastFive, recent, chase } = summary;
+  const { bowlers = [], lastWicket, lastFive, recent = [] } = summary ?? {};
+  // The latest over has its own tiles.
+  const earlier = recent.filter((over) => over[0]!.over !== latest?.over);
   return (
     <section aria-labelledby={id} className="panel summary">
       <h3 id={id}>Match summary</h3>
-      {chase && (
-        <p className="chase">
-          <strong>
-            Need {count(chase.runs, 'run')} from {count(chase.balls, 'ball')}
-          </strong>
-          , required rate {chase.requiredRate.toFixed(2)}
-        </p>
-      )}
-      {batters.length > 0 && (
-        <table className="batters">
-          <caption className="hidden">Current batters</caption>
-          <thead>
-            <tr>
-              <th scope="col" className="name">Batter</th>
-              <Column short="R" full="Runs" />
-              <Column short="B" full="Balls" />
-              <Column short="4s" full="Fours" />
-              <Column short="6s" full="Sixes" />
-              <Column short="SR" full="Strike rate" />
-            </tr>
-          </thead>
-          <tbody>
-            {batters.map(({ line, facesNext }) => (
-              <tr key={line?.player ?? 'new'}>
-                <th scope="row" className="name" colSpan={line ? undefined : 6}>
-                  {line?.player ?? 'New batter coming in'}
-                  {facesNext && (
-                    <>
-                      <span aria-hidden="true">*</span>
-                      <span className="hidden">, faces next</span>
-                    </>
-                  )}
-                </th>
-                {line && (
-                  <>
-                    <td>
-                      <strong>{line.runs}</strong>
-                    </td>
-                    <td>{line.balls}</td>
-                    <td>{line.fours}</td>
-                    <td>{line.sixes}</td>
-                    <td>{rate(line.strikeRate)}</td>
-                  </>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
       {bowlers.length > 0 && (
         <table className="bowlers">
           <caption className="hidden">Current and previous bowler</caption>
@@ -96,20 +52,13 @@ export function Summary({ balls }: { balls: readonly Ball[] }) {
           </tbody>
         </table>
       )}
-      {(partnership || lastWicket || lastFive) && (
+      {(lastWicket || lastFive) && (
         <dl className="sums">
-          {partnership && (
-            <Sum label="Partnership">
-              <strong>{partnership.runs}</strong> ({count(partnership.balls, 'ball')})
-            </Sum>
-          )}
           {lastWicket && (
+            // The board has the runs, under "Last out".
             <Sum label="Last wicket">
-              {lastWicket.player} {lastWicket.howOut}{' '}
-              <strong>
-                {lastWicket.runs} ({lastWicket.balls})
-              </strong>
-              , {lastWicket.score}/{lastWicket.wicket} in {lastWicket.overs} overs
+              {lastWicket.player} {lastWicket.howOut}, off {count(lastWicket.balls, 'ball')},{' '}
+              <RunsFor runs={lastWicket.score} wickets={lastWicket.wicket} /> in {lastWicket.overs} overs
             </Sum>
           )}
           {lastFive && (
@@ -119,11 +68,11 @@ export function Summary({ balls }: { balls: readonly Ball[] }) {
           )}
         </dl>
       )}
-      {recent.length > 0 && (
+      {earlier.length > 0 && (
         <div>
-          <h4>Recent</h4>
+          <h4>Recent balls</h4>
           <ol className="recent">
-            {recent.map((over) => (
+            {earlier.map((over) => (
               <li key={over[0]!.over}>
                 <span className="muted">Over {over[0]!.over}</span>
                 <BallMarks balls={over} />
@@ -132,6 +81,13 @@ export function Summary({ balls }: { balls: readonly Ball[] }) {
           </ol>
         </div>
       )}
+      <div className="muted">
+        <p>
+          {match.team1} v {match.team2}
+          {match.venue && `, ${match.venue}`}
+        </p>
+        {previousResult && <p>Previous match: {previousResult}</p>}
+      </div>
     </section>
   );
 }

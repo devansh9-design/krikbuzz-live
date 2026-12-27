@@ -60,14 +60,17 @@ class BallList extends Component<Props> {
         <ol>
           {this.props.balls.map((ball) => (
             <li key={ball.seq}>
+              <strong>{oversAfter(ball)}</strong>{' '}
+              {/* The plain description stands in until the ball's line arrives. */}
               <p>
-                <strong>{oversAfter(ball)}</strong> {ball.description}
+                {ball.commentary ?? ball.description}
+                {ball.commentary !== null && (
+                  <>
+                    {' '}
+                    <span className="source">{ball.commentarySource === 'ai' ? 'AI' : 'Automatic'}</span>
+                  </>
+                )}
               </p>
-              {ball.commentary !== null && (
-                <p>
-                  <span className="source">{ball.commentarySource === 'ai' ? 'AI' : 'Automatic'}</span> {ball.commentary}
-                </p>
-              )}
             </li>
           ))}
         </ol>

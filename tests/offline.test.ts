@@ -131,9 +131,10 @@ const cardOf = (balls: Ball[]) =>
       batting.map((each) => [`${each.player} ${each.howOut ?? 'not out'}`, each.runs, each.balls, each.fours, each.sixes, each.strikeRate?.toFixed(2) ?? '-'].map(String)),
       bowling.map((each) => [each.player, each.overs, each.maidens, each.runs, each.wickets, each.economy?.toFixed(2) ?? '-'].map(String)),
     ],
-    total: `${total.runs}/${total.wickets}`,
+    // On screen, then for a screen reader.
+    total: `${total.runs}/${total.wickets}${total.runs} for ${total.wickets}`,
     extras: String(extras.total),
-    wickets: fallOfWickets.map((each) => `${each.score}/${each.wicket} ${each.player}, ${each.overs} overs`),
+    wickets: fallOfWickets.map((each) => `${each.score}/${each.wicket}${each.score} for ${each.wicket} ${each.player}, ${each.overs} overs`),
   }));
 
 async function violations(page: Page): Promise<string[]> {
@@ -164,7 +165,7 @@ it('shows the server\'s scorecard after a reload without a connection, then goes
   expect(await cardOnScreen(page)).toEqual(cardOf(await sameAsServer(current!.balls)));
   expect(await view(page, 'scorecard').getByText(/^Offline: saved at/).count()).toBe(1);
   // The score above it is the same match's.
-  const total = await page.locator('.total strong').innerText();
+  const total = await page.locator('.total strong').textContent();
   expect((await cardOnScreen(page)).at(-1)!.total).toBe(total);
 
   // Live has the saved match's summary.
@@ -259,7 +260,7 @@ for (const [name, listener] of answers) {
       await page.reload({ waitUntil: 'commit' });
       await isOffline(page);
       expect(await page.locator('.connection.live').count()).toBe(0);
-      expect(await page.locator('.total').innerText()).toMatch(/^\d+\/\d+/);
+      expect(await page.locator('#view-live .board').innerText()).toMatch(/\d+ for \d+ after/);
     } finally {
       sleeping.closeAllConnections();
       await new Promise((resolve) => sleeping.close(resolve));
@@ -355,7 +356,7 @@ for (const [name, block] of blocks) {
     page.on('pageerror', (error) => problems.push(error.message));
     await page.goto(address());
     await isLive(page);
-    const latest = view(page, 'live').locator('.latest');
+    const latest = view(page, 'live').locator('.board');
     for (let change = 0; change < 3; change++) {
       const before = await latest.innerText();
       await expect.poll(() => latest.innerText(), { timeout: 15_000 }).not.toBe(before);
@@ -390,7 +391,7 @@ it('keeps only the app\'s own files, and no login, reply or name', async () => {
     return found;
   });
   expect(files.map(({ path }) => path.replace(/-[\w-]{8}\./, '-*.')).sort()).toEqual([
-    '/', '/apple-touch-icon.png', '/assets/index-*.css', '/assets/index-*.js', '/icon-192.png', '/icon-512.png', '/icon.svg', '/manifest.webmanifest',
+    '/', '/apple-touch-icon.png', '/assets/bebas-neue-latin-400-*.woff2', '/assets/index-*.css', '/assets/index-*.js', '/icon-192.png', '/icon-512.png', '/icon.svg', '/manifest.webmanifest',
   ]);
   expect(files.filter(({ type }) => type.includes('application/json'))).toEqual([]);
   const everything = JSON.stringify([files, await kept(page)]);
@@ -433,6 +434,8 @@ it('serves the new files with the right types and cache headers', async () => {
   expect(await get('/icon.svg')).toEqual([200, 'image/svg+xml', 'public, max-age=86400']);
   const [script] = (await readdir(join(roots.first, 'assets'))).filter((name) => name.endsWith('.js'));
   expect(await get(`/assets/${script}`)).toEqual([200, 'application/javascript', 'public, max-age=31536000, immutable']);
+  const [font] = (await readdir(join(roots.first, 'assets'))).filter((name) => name.endsWith('.woff2'));
+  expect(await get(`/assets/${font}`)).toEqual([200, 'font/woff2', 'public, max-age=31536000, immutable']);
   // What the browser needs to offer an installation.
   const manifest = await (await fetch(new URL('/manifest.webmanifest', address()))).json() as { icons: { src: string; sizes: string }[] };
   expect(manifest).toMatchObject({ name: 'Krikbuzz Live', start_url: '/', display: 'standalone' });

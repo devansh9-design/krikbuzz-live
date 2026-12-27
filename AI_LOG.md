@@ -1486,3 +1486,60 @@ Three choices of mine:
 - The summary covers the current innings only, so between innings it shows just the chase.
 - "Last 5 overs" includes a wide or no-ball bowled just before the first of the 30 legal balls, so it is right at the end of an over.
 - The full scorecard's total still says "run rate", because a finished innings has no current rate.
+
+## 26 Dec 2026, match summary on the live link
+
+**Prompt**
+
+````text
+Commit this as "Match summary on Live, Replay and offline" and push. When Render serves it, check on the live link that balls keep arriving and the summary matches the Scorecard view, then close the page. Report in three lines.
+````
+
+**Response**
+
+1. Committed as `07c3845` and pushed; Render was serving it by 22:32 IST.
+2. On the live link, 20 balls in a row (1282 to 1301) arrived in 50 s with none missing or repeated, at most 2.6 s apart. The batters, bowlers, partnership and last wicket's score matched the Scorecard view at every reading, and the page is closed.
+3. This exchange is added to AI_LOG.md but not committed, because it came after the commit.
+
+## 26 and 27 Dec 2026, scoreboard look on the branch ui-scoreboard
+
+**Prompt** (with a picture of the wanted Live view)
+
+````text
+Restyle the app like the attached picture: an old manual cricket scoreboard. Work on a new branch, ui-scoreboard. This is layout and styling only: reuse the existing match summary, scorecard and prediction code. No server, API, database or formula changes.
+
+LIVE, top to bottom
+1. Green board with black number tiles: batting team, total, wickets, overs; both batters with balls and runs, marking who faces next; then four tiles. In a chase: target, to win, balls left, last out. In the first innings: extras, balls left, partnership, last out.
+2. One line: run rate, required rate in a chase, partnership.
+3. This over: bowler, then a tile per ball. Fours, sixes and wickets stand out by text as well as colour.
+4. One-tap prediction for the next over.
+5. Commentary with its AI or Automatic labels, then the rest of the existing summary (bowling figures, last wicket, last 5 overs, recent balls) in a compact section. Don't show any figure twice.
+
+OTHER VIEWS
+Same colours and tile style, with a compact score bar pinned on top. On Live, show that bar only once the board has scrolled away. Keep all six tabs and every feature.
+
+RULES
+- Tile font: Bebas Neue, stored in the project with its licence. System fonts elsewhere.
+- Light and dark, contrast 4.5:1, 44 px targets, 360 px with the longest names, two columns on wide screens.
+- Screen readers hear "131 for 1", not separate tiles, with no new announcements.
+- Offline, Replay, reconnecting, loading, error and between-innings states must work and look right.
+
+FINISH: axe on every view, full suite and the build. Show me Live in both innings, Scorecard, Predict and Chat at 360 px, and Live on desktop. Update README and AI_LOG. Commit to the branch only; don't merge or push. Short summary.
+````
+
+**Response**
+
+The scoreboard look is done and committed to `ui-scoreboard`. Nothing is merged or pushed, and no server, API, database or formula code changed. The six pictures are above.
+
+**Checks**
+- **axe:** no problems in any view, in light and dark, at 360 px and desktop, online and offline.
+- **Build:** passes.
+- **Full suite:** 1,049 of 1,050 passed. The failure is a server timing check in `tests/servers.test.ts`: a ball took 361 ms against a 300 ms limit. It comes and goes: that group of tests then failed once and passed once, and the file passed 3 out of 3 times alone. This branch doesn't touch that code, but I didn't run the same comparison on `main`.
+- **Bug fixed on the way:** adding the font stopped the page from being saved for offline use. The offline tests caught it.
+
+**Choices to check**
+- **Prediction strip:** it sits above the commentary, as in your list. The picture has it at the bottom.
+- **Logged out:** the strip asks visitors to log in instead of showing the three buttons.
+- **Commentary:** each ball shows one line, as in the picture. The plain description gives way to the AI or Automatic line when it arrives.
+- **Moved off Live:** the current batters' fours, sixes and strike rates are now only in Scorecard, because your list for Live leaves them out.
+- **First innings:** the partnership's runs are on the board, so the line below shows only its balls.

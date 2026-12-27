@@ -3,21 +3,20 @@ import type { Ball } from '../shared/types.js';
 import { Account } from './Account.js';
 import { Ask } from './Ask.js';
 import { Chat } from './Chat.js';
-import { Commentary } from './Commentary.js';
 import { startCommentary, type CommentaryFeed } from './commentary-feed.js';
 import { NO_CHAT, startChat, type ChatFeed } from './chat-feed.js';
 import { startFeed, type Feed, type FeedState, type FeedView } from './feed.js';
 import { LoadError } from './LoadError.js';
+import { LiveView } from './LiveView.js';
 import { Pinned } from './Pinned.js';
-import { Predictions } from './Predictions.js';
+import { Predictions, PredictStrip } from './Predictions.js';
 import { useDeviceOnline, useOffline } from './connection.js';
 import { startReplay, type Replay, type ReplayState } from './replay.js';
 import { ReplayView } from './ReplayView.js';
 import { NO_RESULTS, startResults, type Results } from './results.js';
-import { BallNow, CurrentOver, Scoreboard } from './Score.js';
+import { BlankBoard } from './Score.js';
 import { NOTHING_SAVED, startSaved, viewOfSaved, type Saved } from './saved.js';
 import { Scorecards, type Choice } from './Scorecard.js';
-import { Summary } from './Summary.js';
 import { useView, VIEWS, type ViewId } from './views.js';
 
 /** A saved match can stand in for the live one here. The other views need a connection. */
@@ -123,6 +122,9 @@ export function App() {
     wasOnline.current = isDeviceOnline;
   }, [isDeviceOnline]);
 
+  // Without a connection, a notice needs room above the board.
+  const isConnected = savedAt === null && state.connection !== 'reconnecting';
+
   const isReplayShown = current === 'replay';
   const hasView = view !== null;
   const hasReplay = replay !== null;
@@ -132,19 +134,22 @@ export function App() {
     // Only what decides whether to open one, so not every ball.
   }, [isReplayShown, hasView, hasReplay]);
 
-  const isLiveMatch = view !== null;
   const contents: Record<ViewId, (view: FeedView) => ReactNode> = {
-    live: (view) => (
-      <>
-        <Scoreboard match={view.match} withScore={false} />
-        <BallNow title={savedAt === null ? 'Latest ball' : 'Last saved ball'} ball={view.latest} match={view.match} isLive={savedAt === null} />
-        {view.over.length > 0 && <CurrentOver balls={view.over} />}
-        <Summary balls={view.balls} />
-        {isLiveMatch && <Commentary balls={lastBalls} />}
-        {view.match.lastResult && !view.latest?.result && (
-          <p className="muted">Previous match: {view.match.lastResult}</p>
+    live: (shown) => (
+      <LiveView
+        view={shown}
+        isSaved={savedAt !== null}
+        commentary={view && lastBalls}
+        predict={view && (
+          <PredictStrip
+            view={view}
+            results={results}
+            isOffline={isOffline}
+            onSaved={(prediction) => loader.current?.add(prediction)}
+            onRefused={() => loader.current?.reload()}
+          />
         )}
-      </>
+      />
     ),
     replay: (view) =>
       replay && player.current ? (
@@ -186,17 +191,18 @@ export function App() {
       <header>
         <div className="title">
           <h1>Krikbuzz Live</h1>
-          <p className="label">Simulated match</p>
+          <p>Simulated match</p>
         </div>
         <Account />
       </header>
       <Pinned feed={state} shown={shown} savedAt={savedAt} current={current} />
-      <main>
+      <main className={isConnected ? undefined : 'notice'}>
         {/* All of them stay on the page, hidden, so that nothing typed or loaded is lost. */}
         {VIEWS.map(({ id }) => (
           <View key={id} id={id} isShown={id === current}>
+            {id === 'live' && !shown && <BlankBoard>{!error && <p role="status">Loading the match…</p>}</BlankBoard>}
             {id === current && error && <LoadError text={error} onRetry={() => feed.current?.retry()} />}
-            {id === current && !shown && !error && <p role="status">Loading the match…</p>}
+            {id === current && id !== 'live' && !shown && !error && <p role="status">Loading the match…</p>}
             {WORKS_OFFLINE.includes(id) ? (
               <>
                 {isOffline && !shown && error && <p>No match is saved on this device yet. Following one here saves it.</p>}
@@ -244,7 +250,8 @@ function View({ id, isShown, children }: { id: ViewId; isShown: boolean; childre
   return (
     // Not "chat" alone: the browser would scroll to it by itself.
     <section id={`view-${id}`} className="view" aria-labelledby={`title-${id}`} hidden={!isShown}>
-      <h2 ref={heading} id={`title-${id}`} tabIndex={-1}>
+      {/* On Live, the board comes first. */}
+      <h2 ref={heading} id={`title-${id}`} className={id === 'live' ? 'hidden' : undefined} tabIndex={-1}>
         {TITLES[id]}
       </h2>
       {children}

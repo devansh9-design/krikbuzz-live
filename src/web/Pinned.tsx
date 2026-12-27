@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { announcementOf } from './announcement.js';
 import type { FeedState, FeedView } from './feed.js';
 import { savedText } from './connection.js';
+import { RunsFor } from './Score.js';
 import { VIEWS, type ViewId } from './views.js';
 
-/** The live score and the way to every view. It stays on screen whatever is below. */
+/** The way to every view, and the live score under it. On Live, only once the board has scrolled away. */
 export function Pinned({ feed: { view: live, connection, error }, shown, savedAt, current }: {
   feed: FeedState;
   /** The live match, or a saved one while there is no live one. */
@@ -13,18 +14,13 @@ export function Pinned({ feed: { view: live, connection, error }, shown, savedAt
   savedAt: number | null;
   current: ViewId;
 }) {
+  const nav = useRef<HTMLElement>(null);
   const isSaved = savedAt !== null;
+  const isOnLive = current === 'live';
+  const hasScore = useBoardGone(nav, isOnLive) || !isOnLive;
   return (
     <div className="pinned">
-      <section aria-label="Live score" className="now">
-        {shown ? <Score view={shown} isSaved={isSaved} /> : <p className="batting">{error ? 'No score yet' : 'Loading the score…'}</p>}
-        <p role="status" className={`connection ${isSaved ? 'offline' : (connection ?? '')}`}>
-          {isSaved && `Offline: saved at ${savedText(savedAt)}`}
-          {!isSaved && connection === 'live' && 'Live'}
-          {!isSaved && connection === 'reconnecting' && 'Reconnecting…'}
-        </p>
-      </section>
-      <nav aria-label="Views">
+      <nav ref={nav} aria-label="Views">
         <ul>
           {VIEWS.map(({ id, name }) => (
             <li key={id}>
@@ -35,10 +31,47 @@ export function Pinned({ feed: { view: live, connection, error }, shown, savedAt
           ))}
         </ul>
       </nav>
+      {/* On Live it lies over the page, so that showing the score moves nothing. */}
+      <section aria-label="Live score" className={`now${isOnLive ? ' over-page' : ''}${hasScore ? ' has-score' : ''}`}>
+        {hasScore && (shown ? <Score view={shown} isSaved={isSaved} /> : <p className="batting">{error ? 'No score yet' : 'Loading the score…'}</p>)}
+        <p role="status" className={`connection ${isSaved ? 'offline' : (connection ?? '')}`}>
+          {isSaved && `Offline: saved at ${savedText(savedAt)}`}
+          {!isSaved && connection === 'live' && 'Live'}
+          {!isSaved && connection === 'reconnecting' && 'Reconnecting…'}
+        </p>
+      </section>
       {/* Saved balls aren't news. */}
       <Announcer view={live} />
     </div>
   );
+}
+
+/** About the height of the score bar, which takes the place of the board's last rows. */
+const BAR_PX = 56;
+
+/** Whether the Live view's board has scrolled up out of sight. */
+function useBoardGone(nav: RefObject<HTMLElement | null>, isOnLive: boolean): boolean {
+  const [isGone, setIsGone] = useState(false);
+
+  useEffect(() => {
+    if (!isOnLive) return;
+    function check(): void {
+      // Looked up each time, because a blank board stands in for it while the match loads.
+      const board = document.querySelector('#view-live .board');
+      if (board) setIsGone(board.getBoundingClientRect().bottom < nav.current!.getBoundingClientRect().bottom + BAR_PX);
+    }
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => {
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+      // A view always opens at its top.
+      setIsGone(false);
+    };
+  }, [nav, isOnLive]);
+
+  return isGone;
 }
 
 /** Not a live region, because it changes with every ball. */
@@ -46,10 +79,10 @@ function Score({ view: { match, latest }, isSaved }: { view: FeedView; isSaved: 
   return (
     <>
       <p className="total">
-        <strong>
-          {match.score}/{match.wickets}
+        <strong className="tile">
+          <RunsFor runs={match.score} wickets={match.wickets} />
         </strong>{' '}
-        <span>{match.overs} overs</span>
+        <span className="tile">{match.overs}</span> <span className="hidden">overs</span>
       </p>
       <p className="batting">
         {latest?.result

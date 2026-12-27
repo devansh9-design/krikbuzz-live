@@ -35,7 +35,9 @@ export function Account() {
         </p>
       ) : (
         <details>
-          <summary>Log in or sign up</summary>
+          <summary>
+            Log in<span className="hidden"> or sign up</span>
+          </summary>
           <AccountForm onDone={moveFocus} />
         </details>
       )}

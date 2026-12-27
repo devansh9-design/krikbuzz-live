@@ -122,10 +122,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
           expect(await violations(page), where).toEqual([]);
           expect(await smallTargets(page), where).toEqual([]);
           expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), where).toBeLessThanOrEqual(0);
-          // The score stays in sight at the very bottom of the view.
+          // The score stays in sight at the very bottom of the view: in the bar, or on Live's own board.
           await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-          const box = (await page.locator('.total').boundingBox())!;
-          expect(box.y >= 0 && box.y + box.height <= viewport.height, where).toBe(true);
+          const inSight = () => page.evaluate(() => {
+            const score = document.querySelector('.total') ?? document.querySelector('#view-live .board .digits');
+            const box = score!.getBoundingClientRect();
+            return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
+          });
+          await expect.poll(inSight, { message: where }).toBe(true);
         }
         if (!isLoggedIn) {
           await page.locator('summary').click();
@@ -264,22 +268,107 @@ it('shows the match summary in Live and Replay, with real headers, outside every
   for (const id of ['live', 'replay'] as const) {
     await go(page, id);
     const summary = view(page, id).getByRole('region', { name: 'Match summary' });
-    await expect.poll(() => summary.getByRole('row').count()).toBeGreaterThanOrEqual(6);
+    await expect.poll(() => summary.getByRole('row').count()).toBeGreaterThanOrEqual(3);
     expect(await summary.getByRole('columnheader').allTextContents()).toEqual([
-      'Batter', 'RRuns', 'BBalls', '4sFours', '6sSixes', 'SRStrike rate',
       'Bowler', 'OOvers', 'MMaidens', 'RRuns', 'WWickets', 'EconEconomy',
     ]);
-    expect(await summary.getByText('faces next').count()).toBe(1);
-    expect(await summary.getByText(/^Need \d+ runs? from \d+ balls?$/).count()).toBe(id === 'live' ? 1 : 0);
-    expect(await summary.locator('.recent .over li').count()).toBe(12);
     if (id === 'replay') expect(await summary.getByText('Last 5 overs').count()).toBe(1);
-    expect(await view(page, id).locator('.match').innerText()).toContain('CRR');
+    const board = view(page, id).getByRole('region', { name: 'Scoreboard' });
+    expect(await board.getByText('on strike').count()).toBe(1);
+    // A chase is on in Live, and the replay is in the first innings.
+    expect(await board.locator('dt').allInnerTexts()).toEqual(
+      id === 'live' ? ['Target', 'To win', 'Balls left', 'Last out'] : ['Extras', 'Balls left', 'Partnership', 'Last out']);
+    // The latest over's balls aren't repeated among the recent ones.
+    const over = /^Over (\d+), /.exec(await view(page, id).locator('.this-over h3').innerText())![1]!;
+    expect(await summary.locator('.recent .muted').allInnerTexts()).not.toContain(`Over ${over}`);
     expect(await summary.evaluate((each) => each.closest('[aria-live], [role=status], [role=alert], [role=log]') === null)).toBe(true);
   }
 });
 
-it('announces only what the page means to announce', async () => {
+it('shows the score bar on Live only once the board has scrolled away, and moves nothing', async () => {
   const page = await open();
+  await isLoaded(page, 'live');
+  const bar = page.locator('.total');
+  const heightOf = () => page.evaluate(() => document.documentElement.scrollHeight);
+  expect(await bar.count()).toBe(0);
+  const height = await heightOf();
+  await page.evaluate(() => scrollTo(0, 200));
+  await page.waitForTimeout(200);
+  expect(await bar.count()).toBe(0);
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await bar.waitFor();
+  expect(Math.abs((await heightOf()) - height)).toBeLessThan(150);
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect.poll(() => bar.count()).toBe(0);
+  await go(page, 'chat');
+  await bar.waitFor();
+  await go(page, 'live');
+  await expect.poll(() => bar.count()).toBe(0);
+});
+
+it('reads the score as a sentence, not as separate tiles', async () => {
+  const page = await open();
+  await isLoaded(page, 'live');
+  const heard = await page.locator('#view-live .board').ariaSnapshot();
+  expect(heard).toMatch(/\d+ for \d+ after \d+\.\d overs/);
+  expect(heard).not.toContain('Total');
+  await go(page, 'chat');
+  expect(await page.locator('.now').ariaSnapshot()).toMatch(/\d+ for \d+/);
+  expect(await page.locator('.now').ariaSnapshot()).not.toMatch(/\d\/\d/);
+});
+
+it('predicts from Live with one tap, and tells a screen reader by moving the focus', async () => {
+  const [fresh] = (await addFans(pool, 'Meera')) as [Fan];
+  const context = await browser.newContext({ viewport: PHONE });
+  await context.addInitScript(([token, user]) => {
+    localStorage.setItem('krikbuzz_token', token!);
+    localStorage.setItem('krikbuzz_user', user!);
+  }, [fresh.token, JSON.stringify({ name: fresh.name, role: 'fan' })]);
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${server.port}/`);
+  const strip = page.locator('#view-live .strip');
+  await strip.getByRole('button', { name: /^6-10 runs in over/ }).click();
+  await strip.getByText(/Your pick: 6-10 runs/).waitFor();
+  expect(await strip.evaluate((each) => document.activeElement === each)).toBe(true);
+  expect(await strip.locator('[role=status], [aria-live]').count()).toBe(0);
+  await go(page, 'predict');
+  expect(await view(page, 'predict').locator('.pick').innerText()).toMatch(/6-10 runs/);
+});
+
+it('fits the longest names at 360 px in both innings and between them', async () => {
+  const { matches } = (await (await fetch(`http://localhost:${server.port}/api/matches`)).json()) as MatchesResponse;
+  const all = await ballsOverRest(server.port, matches[0]!.matchStartSeq - 1);
+  const firstInnings = all.filter(({ innings }) => innings === 1).length;
+  for (const [name, count] of [['first innings', 50], ['between', firstInnings], ['chase', all.length]] as const) {
+    const last = all[count - 1]!;
+    const balls = JSON.parse(JSON.stringify(all.slice(0, count))
+      .replaceAll(last.striker, 'Kabir Ashbourne-Vale').replaceAll(last.nonStriker, 'Desmond Quarrington').replaceAll(last.bowler, 'Jasper Nettlecombe'));
+    const context = await browser.newContext({ viewport: PHONE });
+    const page = await context.newPage();
+    await page.route(/\/balls\?/, (route) => {
+      const since = Number(new URL(route.request().url()).searchParams.get('since'));
+      return route.fulfill({ json: { balls: balls.filter(({ seq }: { seq: number }) => seq > since) } });
+    });
+    // Connected, but no more balls.
+    await page.routeWebSocket(/\/ws/, () => undefined);
+    await page.goto(`http://localhost:${server.port}/`);
+    await isLoaded(page, 'live');
+    const tooWide = await page.evaluate(() => [
+      ...(document.documentElement.scrollWidth > innerWidth ? ['the page'] : []),
+      ...[...document.querySelectorAll('.board .tile, .player, .over li, .rates, .side, .strip')]
+        .filter((each) => each.clientWidth > 0 && each.scrollWidth > each.clientWidth + 1)
+        .map((each) => each.outerHTML.slice(0, 100)),
+    ]);
+    expect(tooWide, name).toEqual([]);
+    expect(await page.getByText('End of the first innings.').count(), name).toBe(name === 'between' ? 1 : 0);
+    expect(await violations(page), name).toEqual([]);
+    await context.close();
+  }
+});
+
+it('announces only what the page means to announce', async () => {
+  // Logged in, Live has the prediction strip too.
+  const page = await open('', { isLoggedIn: true });
   await isLoaded(page, 'live');
   const regions = await page.locator('[aria-live], [role=status], [role=alert], [role=log]').evaluateAll((all) =>
     all.filter((each) => each.checkVisibility()).map((each) => each.className));

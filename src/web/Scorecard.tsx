@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { scorecardOf, type Extras, type InningsCard } from '../shared/scorecard.js';
 import { savedText } from './connection.js';
 import type { FeedView } from './feed.js';
+import { RunsFor } from './Score.js';
 import { viewOfSaved } from './saved.js';
 import type { SavedMatch } from './storage.js';
 
@@ -49,7 +50,7 @@ function Scorecard({ view: { match, balls } }: { view: FeedView }) {
   const cards = useMemo(() => scorecardOf(balls), [balls]);
   if (cards.length === 0) return <p>No ball has been bowled in this match yet. The scorecard starts with the first one.</p>;
   return (
-    <>
+    <div className="columns">
       {cards.map((card) => (
         <Innings key={card.innings} card={card} />
       ))}
@@ -63,15 +64,15 @@ function Scorecard({ view: { match, balls } }: { view: FeedView }) {
           </p>
         </section>
       )}
-    </>
+    </div>
   );
 }
 
 function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfWickets, bowling } }: { card: InningsCard }) {
   return (
     <section aria-labelledby={`innings-${innings}`} className="panel">
-      <h3 id={`innings-${innings}`}>
-        {NAMES[innings]}: {battingTeam}
+      <h3 id={`innings-${innings}`} className="team">
+        <span className="muted">{NAMES[innings]}<span className="hidden">:</span></span> {battingTeam}
       </h3>
       <table className="card">
         <caption>Batting</caption>
@@ -107,8 +108,8 @@ function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfW
           <strong>{extras.total}</strong> {detailsOf(extras)}
         </Sum>
         <Sum label="Total">
-          <strong>
-            {total.runs}/{total.wickets}
+          <strong className="tile">
+            <RunsFor runs={total.runs} wickets={total.wickets} />
           </strong>{' '}
           ({total.overs} overs, run rate {total.runRate.toFixed(2)})
         </Sum>
@@ -121,7 +122,7 @@ function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfW
           {fallOfWickets.map(({ wicket, score, player, overs }) => (
             <li key={wicket}>
               <strong>
-                {score}/{wicket}
+                <RunsFor runs={score} wickets={wicket} />
               </strong>{' '}
               {player}, {overs} overs
             </li>

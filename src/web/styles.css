@@ -1,42 +1,62 @@
-/* Every colour is here, once for light and once for dark. Text on each background has a
+/* An old manual cricket scoreboard: a green board with black number tiles.
+   Every colour is here, once for light and once for dark. Text on each background has a
    contrast of at least 4.5:1, which tests/interface.test.ts checks. */
 :root {
   color-scheme: light dark;
-  --page: #f3f5f2;
+  --page: #dce8ee;
+  --strip: #c6d6de;
   --surface: #fff;
-  --text: #17211b;
-  --muted: #4a574f;
-  --line: #c5cec8;
-  --control: #6b776f;
-  --accent: #12613a;
+  --text: #14211a;
+  --muted: #45524f;
+  --line: #a9bcc5;
+  --control: #587364;
+  --accent: #17402c;
   --on-accent: #fff;
   --danger: #a31515;
   --on-danger: #fff;
   --notice: #6f4800;
-  --own: #dcebe1;
+  --own: #c6d6de;
   --replay: #5b3a8c;
   --on-replay: #fff;
   --focus: #1a5fb4;
+  /* The board is the same in both. */
+  --board: #17402c;
+  --board-edge: #0c2618;
+  --on-board: #fff;
+  --tile: #10120f;
+  --tile-edge: #3b3f39;
+  --on-tile: #fff;
+  --key: #ffe27a;
+  --on-key: #14211a;
+  --numbers: 'Bebas Neue', 'Arial Narrow', sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #111813;
-    --surface: #1a231d;
-    --text: #e8eee9;
-    --muted: #a9b6ad;
-    --line: #3a483f;
-    --control: #8b998f;
-    --accent: #7fd6a3;
+    --page: #10191d;
+    --strip: #1c2a30;
+    --surface: #24343b;
+    --text: #e6eff0;
+    --muted: #a9bac0;
+    --line: #3a4d55;
+    --control: #8fa3aa;
+    --accent: #8fdcae;
     --on-accent: #0c1a12;
     --danger: #ff9d94;
     --on-danger: #2a0806;
     --notice: #f0c274;
-    --own: #1f3a2a;
+    --own: #24423a;
     --replay: #c3a6f0;
     --on-replay: #1c1030;
     --focus: #8ab8f5;
   }
+}
+
+/* Its licence is beside it. */
+@font-face {
+  font-family: 'Bebas Neue';
+  src: url('./fonts/bebas-neue-latin-400.woff2') format('woff2');
+  font-display: swap;
 }
 
 /* ---- Basics */
@@ -45,7 +65,7 @@
   box-sizing: border-box;
 }
 
-/* Keeps whatever gets the focus out from under the pinned score. */
+/* Keeps whatever gets the focus out from under the pinned tabs and score. */
 html {
   scroll-padding-top: 150px;
 }
@@ -128,12 +148,20 @@ h4 {
   font-weight: 600;
 }
 
-.label {
-  color: var(--notice);
-}
-
 .source {
   color: var(--muted);
+}
+
+/* The font has only capitals, which sit a little high in their line. */
+.tile {
+  border-bottom: 2px solid var(--tile-edge);
+  border-radius: 4px;
+  background: var(--tile);
+  color: var(--on-tile);
+  font-family: var(--numbers);
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
 }
 
 :focus-visible {
@@ -154,18 +182,23 @@ header {
   justify-content: space-between;
   align-items: center;
   gap: 4px 16px;
-  padding: 8px 0;
 }
 
 main {
   min-width: 0;
-  padding-top: 16px;
 }
 
-.view {
+.view,
+.columns,
+.column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 16px;
+}
+
+.view:not(#view-live) {
+  padding-top: 16px;
 }
 
 /* The heading gets the focus, so its outline needs room. */
@@ -188,79 +221,21 @@ footer a {
   color: inherit;
 }
 
-/* ---- The live score and the views, always on screen */
+/* ---- The views and the live score, always on screen */
 
 .pinned {
   position: sticky;
   z-index: 1;
   top: 0;
   margin: 0 -16px;
-  padding: 8px 16px 0;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.now {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0 12px;
-}
-
-.now .batting {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  overflow-wrap: anywhere;
-}
-
-.total {
-  font-variant-numeric: tabular-nums;
-}
-
-.total strong {
-  margin-right: 4px;
-  font-size: 2rem;
-  line-height: 1.15;
-}
-
-.connection {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.connection.live {
-  color: var(--accent);
-}
-
-.connection.reconnecting {
-  padding: 0 8px;
-  border-radius: 4px;
-  background: var(--danger);
-  color: var(--on-danger);
-}
-
-/* Longer than the others, so it has a line of its own. */
-.connection.offline {
-  grid-column: 1 / -1;
-  grid-row: 3;
-  justify-self: start;
-  padding: 0 8px;
-  border: 1px solid var(--notice);
-  border-radius: 4px;
-  color: var(--notice);
-}
-
-nav {
-  margin: 4px -16px 0;
+  background: var(--page);
 }
 
 nav ul {
   display: flex;
   flex-wrap: wrap;
-}
-
-nav li {
-  flex: 1 1 auto;
+  justify-content: space-between;
+  padding: 0 12px;
 }
 
 nav a {
@@ -268,21 +243,100 @@ nav a {
   place-items: center;
   min-width: 44px;
   min-height: 44px;
-  padding: 4px;
-  border-bottom: 3px solid transparent;
-  color: var(--text);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  color: var(--accent);
   font-size: 0.875rem;
+  font-weight: 600;
   text-decoration: none;
 }
 
 nav a[aria-current] {
   border-bottom-color: var(--accent);
-  color: var(--accent);
   font-weight: 700;
 }
 
 nav a:focus-visible {
   outline-offset: -3px;
+}
+
+.now {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  background: var(--board);
+  color: var(--on-board);
+}
+
+.now.has-score {
+  min-height: 56px;
+  padding: 6px 16px;
+  border-bottom: 4px solid var(--board-edge);
+}
+
+.now.over-page {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+}
+
+.total {
+  display: flex;
+  gap: 4px;
+}
+
+.total .tile {
+  min-width: 48px;
+  padding: 6px 8px 2px;
+  font-size: 1.75rem;
+}
+
+.now .batting {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.connection {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* The board itself says enough while all is well, but a screen reader still hears a change. */
+.now:not(.has-score) .connection.live,
+.connection:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A line of their own under the score, or above the whole board. */
+.connection.reconnecting,
+.connection.offline {
+  grid-column: 1 / -1;
+  padding: 4px 16px;
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.connection.offline {
+  background: var(--key);
+  color: var(--on-key);
+}
+
+.has-score .connection.reconnecting,
+.has-score .connection.offline {
+  margin: 0 -16px -6px;
+}
+
+.notice #view-live {
+  padding-top: 29px;
 }
 
 /* ---- Controls */
@@ -313,6 +367,13 @@ button {
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;
+}
+
+button.tile {
+  border: 0;
+  border-bottom: 2px solid var(--tile-edge);
+  background: var(--tile);
+  color: var(--on-tile);
 }
 
 button.other,
@@ -385,7 +446,25 @@ label select {
 /* ---- Account */
 
 .title {
-  flex-shrink: 0;
+  display: flex;
+  flex: 1 0 auto;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 16px;
+}
+
+.title p {
+  font-size: 0.875rem;
+}
+
+/* A name and a button need the room beside the title. */
+header:has(.user) .title {
+  display: block;
+  flex-grow: 0;
+}
+
+header:has(.user) {
+  padding-top: 4px;
 }
 
 .account {
@@ -411,33 +490,76 @@ summary {
   padding: 10px 0;
   color: var(--accent);
   font-weight: 600;
+  list-style: none;
   cursor: pointer;
 }
 
-/* ---- Live and Replay */
-
-.versus {
-  font-weight: 400;
+summary::-webkit-details-marker {
+  display: none;
 }
 
-.score {
-  font-size: 3.5rem;
-  font-weight: 700;
-  line-height: 1.1;
+/* ---- The board, in Live and Replay */
+
+.board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0 -16px;
+  padding: 14px 16px 16px;
+  border: solid var(--board-edge);
+  border-width: 8px 0;
+  background: var(--board);
+  color: var(--on-board);
 }
 
-.score,
-.match dd,
-.latest strong,
-.commentary strong {
-  font-variant-numeric: tabular-nums;
-}
-
-.match dl {
+.side {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 32px;
-  margin-top: 8px;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 12px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.side h3 {
+  margin: 0;
+  font: 400 2rem/1 var(--numbers);
+}
+
+.tiles {
+  display: grid;
+  gap: 4px 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* As wide as three digits, one or two digits, and "20.0". */
+.tiles.main {
+  grid-template-columns: minmax(0, 10fr) minmax(0, 3.4fr) minmax(0, 5.6fr);
+  column-gap: 16px;
+}
+
+.digits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.main .tile {
+  height: 80px;
+  padding-top: 9px;
+  font-size: 4.25rem;
+  white-space: pre;
+}
+
+.main .tile.overs {
+  padding-top: 18px;
+  font-size: 3.25rem;
+}
+
+.tiles.four {
+  grid-template-columns: repeat(4, minmax(max-content, 1fr));
 }
 
 dt {
@@ -445,42 +567,157 @@ dt {
   font-size: 0.875rem;
 }
 
-.match dd {
-  font-size: 1.25rem;
-  font-weight: 600;
+.board dt {
+  color: inherit;
 }
 
-/* Room for three lines, so the over below rarely moves between balls. */
-.latest {
-  min-height: 116px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+.four .tile {
+  height: 40px;
+  padding-top: 7px;
+  font-size: 1.875rem;
 }
 
-.change {
-  margin-top: 8px;
+.four .key {
+  color: var(--key);
 }
 
-.over {
-  display: flex;
-  flex-wrap: wrap;
+.batters {
+  display: grid;
   gap: 8px;
 }
 
+/* Tall enough for a long name on two lines. */
+.batters li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 58px;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.player {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.strike {
+  color: var(--key);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.faced {
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.batters .tile {
+  grid-column: 3;
+  height: 40px;
+  padding-top: 6px;
+  font-size: 2rem;
+}
+
+.message {
+  font-weight: 600;
+}
+
+/* ---- Under the board */
+
+.rates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+
+.rates,
+.commentary strong,
+.latest strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* An over of six balls and a wide fits in one line. */
+.over {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+/* Two extra balls still fit. */
+.this-over .over:has(:nth-child(8)) {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+
 .over li {
-  min-width: 36px;
-  padding: 4px 8px;
-  border: 1px solid var(--line);
+  height: 44px;
+  padding-top: 10px;
   border-radius: 4px;
   background: var(--surface);
-  font-weight: 600;
+  font: 400 1.5rem/1 var(--numbers);
   text-align: center;
 }
 
+.over .boundary {
+  background: var(--board);
+  color: var(--on-board);
+}
+
+.over .six {
+  background: var(--key);
+  color: var(--on-key);
+}
+
 .over .wicket {
-  border-color: var(--danger);
   background: var(--danger);
   color: var(--on-danger);
+}
+
+.over .to-come {
+  border: 2px dashed var(--control);
+  background: none;
+}
+
+/* The next over's pick */
+.strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 72px;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: var(--strip);
+}
+
+.strip h3 {
+  max-width: 5em;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.strip .buckets {
+  margin: 0;
+}
+
+.strip > p {
+  grid-column: 2;
+}
+
+.strip > p:empty {
+  display: none;
+}
+
+.strip + .panel,
+.column > .panel:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.strip .error {
+  grid-column: 1 / -1;
 }
 
 .summary {
@@ -503,7 +740,7 @@ dt {
   margin: 0;
 }
 
-/* Fits "Partnership" and "Last 5 overs". */
+/* Fits "Last 5 overs". */
 .summary .sums dt {
   flex-basis: 88px;
   font-size: 0.875rem;
@@ -516,13 +753,21 @@ dt {
 }
 
 .recent {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+  display: grid;
+  gap: 8px;
   margin-top: 4px;
 }
 
-.commentary,
+.recent .over {
+  grid-template-columns: repeat(auto-fill, 36px);
+}
+
+.recent .over li {
+  height: 32px;
+  padding-top: 7px;
+  font-size: 1.25rem;
+}
+
 .messages,
 .answer {
   border: 1px solid var(--line);
@@ -531,38 +776,50 @@ dt {
   overflow-wrap: anywhere;
 }
 
-/* Each ball keeps room for its line, so that a line arriving late rarely moves the others. */
 .commentary {
-  height: 360px;
-  padding: 0 8px;
+  max-height: 280px;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   /* Commentary.tsx keeps the reader's place, in every browser. */
   overflow-anchor: none;
 }
 
+/* Each ball keeps room for two lines, so that its line arriving late rarely moves the others. */
 .commentary li {
-  min-height: 72px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 0 10px;
+  min-height: 56px;
+  padding: 4px 0;
+}
+
+.commentary .source {
+  padding: 0;
+  border: 0;
+  font-size: 0.8125rem;
+  font-weight: 400;
 }
 
 .replay {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  padding: 12px;
+  margin: 0 -8px;
+  padding: 8px;
   border: 2px dashed var(--replay);
   border-radius: 4px;
 }
 
-.replay > .label {
+.replay .board {
+  margin: 0;
+  padding: 12px 10px;
+}
+
+.replay .label {
   justify-self: start;
   border-color: var(--replay);
   background: var(--replay);
   color: var(--on-replay);
 }
 
-.replay > .change:empty {
+.replay .change:empty {
   display: none;
 }
 
@@ -661,6 +918,21 @@ tbody th {
   font-size: 1rem;
 }
 
+.sums .tile {
+  display: inline-block;
+  padding: 6px 10px 2px;
+  font-size: 1.5rem;
+}
+
+.team {
+  font: 400 1.75rem/1.1 var(--numbers);
+}
+
+.team .muted {
+  display: block;
+  font: 600 0.875rem/1.5 system-ui, sans-serif;
+}
+
 .wickets li {
   padding: 2px 4px;
 }
@@ -694,7 +966,16 @@ tbody th {
 }
 
 .buckets button {
-  padding: 8px 4px;
+  min-height: 46px;
+  padding: 7px 4px 3px;
+  font-size: 1.625rem;
+  white-space: nowrap;
+}
+
+.pick .tile {
+  display: inline-block;
+  padding: 7px 12px 3px;
+  font-size: 1.625rem;
 }
 
 .predictions li {
@@ -731,6 +1012,7 @@ tbody th {
 .examples {
   display: flex;
   flex-wrap: wrap;
+  align-content: start;
   gap: 8px;
 }
 
@@ -738,60 +1020,68 @@ tbody th {
   padding: 8px;
 }
 
-/* ---- Wide screens: the score and the views on the left, the chosen view on the right */
+/* ---- Wide screens: the board or what is typed on the left, and the longer lists on the right */
 
 @media (min-width: 900px) {
-  html {
-    scroll-padding-top: 16px;
-  }
-
   .app {
-    display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
-    column-gap: 40px;
     max-width: 1120px;
     padding: 0 24px 24px;
   }
 
-  header,
-  footer {
-    grid-column: 1 / -1;
-  }
-
   .pinned {
-    align-self: start;
-    top: 16px;
-    max-height: calc(100vh - 32px);
-    margin: 16px 0 0;
-    padding: 16px;
-    overflow-y: auto;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-  }
-
-  .total strong {
-    display: block;
-    font-size: 3.5rem;
-  }
-
-  nav {
-    margin: 16px 0 0;
+    margin: 0 -24px;
   }
 
   nav ul {
-    display: grid;
+    justify-content: start;
+    gap: 24px;
+    padding: 0 24px;
   }
 
   nav a {
-    justify-content: start;
-    padding: 4px 12px;
-    border-bottom: 0;
-    border-left: 3px solid transparent;
     font-size: 1rem;
   }
 
-  nav a[aria-current] {
-    border-left-color: var(--accent);
-    background: var(--own);
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 32px;
+  }
+
+  .now.has-score {
+    padding: 6px 24px;
+  }
+
+  .connection.reconnecting,
+  .connection.offline {
+    padding: 4px 24px;
+  }
+
+  .has-score .connection.reconnecting,
+  .has-score .connection.offline {
+    margin: 0 -24px -6px;
+  }
+
+  .board,
+  .strip {
+    margin: 0;
+    border-radius: 4px;
+  }
+
+  .columns > .panel {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .commentary {
+    max-height: 340px;
+  }
+}
+
+/* The board stays put while the lists scroll, if all of its column fits. */
+@media (min-width: 900px) and (min-height: 740px) {
+  #view-live .column:first-child {
+    position: sticky;
+    top: 60px;
+    align-self: start;
   }
 }

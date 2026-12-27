@@ -170,7 +170,9 @@ After a reconnect, the feed recovers from its own last `seq`, and the replay rer
 - **Hidden, not removed.** All views stay on the page with the `hidden` attribute. That keeps typed text and state, at the cost of rendering views nobody sees, which is small at one ball every 2.5 s.
 - **The scorecard** is a pure function, `src/shared/scorecard.ts`. It counts the feed's balls again after each one, at most about 250, and takes its totals from the same rules as the live score.
 - **Focus** moves to the new view's heading. The page's one announcement line (`src/web/announcement.ts`) changes only for wickets and results.
-- **Colours** are CSS variables in one place, with a second set for dark devices.
+- **Colours** are CSS variables in one place, with a second set for dark devices. The green board and its black tiles are the same in both.
+- **One board** (`src/web/Score.tsx`) serves Live and Replay. Its figures come from the same summary and scorecard functions as before.
+- **The score bar on Live** lies over the page, so that showing it moves nothing.
 
 ## How the page works without a connection
 

@@ -282,18 +282,24 @@ Ask may use 15% of `GEMINI_RPD`: 75 questions a day with 500. After that, keywor
 
 ## How the page works
 
-The live score and six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**. On a wide screen they are on the left, with the chosen view on the right.
+It looks like an old manual cricket scoreboard: a green board with black number tiles. This look is on the branch `ui-scoreboard`, and isn't on the live link yet.
+
+Six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**. A bar with the live score stays under them. On Live, it appears only once the board has scrolled away. Wide screens have two columns.
+
+- **The board, in Live and Replay:** the batting team, total, wickets and overs, then both batters, with "on strike" for who faces next. The last four tiles are the target, runs to win, balls left and last out in a chase, and the extras, balls left, partnership and last out in the first innings. "Last out" is the runs of the last batter out.
+- **Under the board on Live:** the run rates and partnership, this over ball by ball, a one-tap prediction for the next over, commentary, and the match summary. Each figure is shown once. Replay has the same without the prediction.
 
 - **Switching** keeps the live connection, everything loaded, and anything typed. A replay pauses while another view is open.
 - **Addresses:** `#live`, `#replay`, `#scorecard`, `#predict`, `#chat` and `#ask` open that view, and Back returns to the last one.
-- **Match summary:** in Live, Replay and the offline Live view: both batters (`*` faces next), the current and previous bowler, the partnership, the last wicket, the last 5 overs, the last 12 balls and, in a chase, the runs needed and required rate. It covers the current innings only, and is worked out in the browser from the balls. Who faces next comes from `endsAfter` in `src/shared/scoreboard.ts`, which the simulator also uses.
+- **Match summary:** what the board leaves out: the current and previous bowler, the last wicket, the last 5 overs, and the balls before this over from the last 12. Fours, sixes and strike rates are in Scorecard. It covers the current innings only, and is worked out in the browser from the balls. Who faces next comes from `endsAfter` in `src/shared/scoreboard.ts`, which the simulator also uses.
 - **Maidens (M):** completed overs with no runs against the bowler. Byes and leg-byes don't spoil one, but wides and no-balls do.
 - **Scorecard:** both innings of the current match, worked out in the browser from its balls. A batter appears with their first ball at the crease, so not in the moment after a wicket.
-- **Screen readers** hear wickets, results and connection changes, not every ball. Messages are also read out while the Chat view is open.
-- **Look:** light or dark follows the device. There are no animations, so reduced motion needs no setting.
-- **Errors** are tried again automatically, and have a "Try again" button. While the connection is lost, "Reconnecting…" shows beside the score in every view.
+- **Commentary:** a ball shows its plain description until its line arrives, marked "AI" or "Automatic".
+- **Screen readers** read the score as "131 for 1", not as separate tiles. They hear wickets, results and connection changes, not every ball. Messages are also read out while the Chat view is open.
+- **Look:** light or dark follows the device. The tiles use Bebas Neue, kept in `src/web/fonts` with its licence, so nothing is loaded from another site. Everything else uses the device's own font. There are no animations, so reduced motion needs no setting.
+- **Errors** are tried again automatically, and have a "Try again" button. While the connection is lost, "Reconnecting…" shows by the score in every view.
 
-`tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out.
+`tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out. It also checks the longest names at 360 px, in both innings and between them.
 
 ## How the offline scorecard works
 
@@ -313,7 +319,7 @@ Open the site once, and the scorecard can be opened again without a connection. 
 
 ## How Replay works
 
-Choose **Replay** below the score. The current match plays again from its first ball, and the live score stays pinned at the top.
+Choose the **Replay** tab. The current match plays again from its first ball, and the live score stays pinned at the top.
 
 - **Controls:** play, pause, speed (1x, 2x, 5x, 10x), and a jump to the first ball of any over bowled so far. 1x is one ball every 2.5 s, as live.
 - **Live balls** join the end of the current match. The replay stops at the last ball and says so.
@@ -686,5 +692,7 @@ The project uses only free services, so some requirements can't be guaranteed. S
 - **In the product:** Gemini Flash-Lite checks chat messages. It also writes a line of commentary for each ball. It also works out what a question to "Ask the match" is about. It never supplies the numbers in "Ask the match" answers.
 
 ## Credits
+
+The number tiles use Bebas Neue by Dharma Type, under the [SIL Open Font License 1.1](src/web/fonts/bebas-neue-OFL.txt).
 
 Simulation calibrated with data from [Cricsheet](https://cricsheet.org), [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/). Only averages of groups are in this repo, in `src/server/calibration.ts`: no real match, team or player.

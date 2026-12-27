@@ -21,13 +21,17 @@ export function Chat({ chat: { messages, error }, matchId, isShown, onRetry, onS
     <>
       {!messages && !error && <p role="status">Loading chat…</p>}
       {error && <LoadError text={error} onRetry={onRetry} />}
-      {messages && <Messages messages={messages} isShown={isShown} />}
-      {session ? (
-        <ChatForm draft={draft} setDraft={setDraft} matchId={matchId} onSent={onSent} />
-      ) : (
-        <p>Log in at the top of the page to chat.</p>
-      )}
-      <AiNotice id="chat-notice" what="Messages" />
+      <div className="columns">
+        {messages && <Messages messages={messages} isShown={isShown} />}
+        <div className="column">
+          {session ? (
+            <ChatForm draft={draft} setDraft={setDraft} matchId={matchId} onSent={onSent} />
+          ) : (
+            <p>Log in at the top of the page to chat.</p>
+          )}
+          <AiNotice id="chat-notice" what="Messages" />
+        </div>
+      </div>
     </>
   );
 }
