@@ -335,6 +335,54 @@ it('predicts from Live with one tap, and tells a screen reader by moving the foc
   expect(await view(page, 'predict').locator('.pick').innerText()).toMatch(/6-10 runs/);
 });
 
+/** Puts the longest name and figures in a batter's row for a moment, and measures it. */
+const longestRow = (page: Page, id: ViewId = 'live') =>
+  view(page, id).locator('.batters li').first().evaluate((row) => {
+    const copy = row.cloneNode(true) as HTMLElement;
+    copy.querySelector('.player')!.textContent = 'Kabir Ashbourne-Vale';
+    copy.querySelector('.faced')!.textContent = '60 balls';
+    copy.querySelector('.more')!.innerHTML = '<span class="strike">on strike</span><span>12 fours, 10 sixes, SR 245.45</span>';
+    row.parentElement!.append(copy);
+    const boxOf = (selector: string) => copy.querySelector(selector)!.getBoundingClientRect();
+    const found = {
+      height: copy.getBoundingClientRect().height,
+      nameEnds: boxOf('.player').right,
+      ballsStart: boxOf('.faced').left,
+      heard: copy.innerText,
+      cut: [...copy.querySelectorAll('.player, .faced, .more, .more > :last-child')].filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.className),
+    };
+    copy.remove();
+    return found;
+  });
+
+/** The device's own font, but wider, as some devices have. Fails if it changes nothing. */
+async function useWiderFont(page: Page, percent: number): Promise<void> {
+  const widthOf = () => page.evaluate(() => {
+    const text = document.body.appendChild(document.createElement('span'));
+    text.style.cssText = 'position: absolute; font-size: 100px; font-weight: 600';
+    text.textContent = 'Kabir Ashbourne-Vale';
+    const { width } = text.getBoundingClientRect();
+    text.remove();
+    return width;
+  });
+  await page.evaluate(() => document.querySelector('#wider-font')?.remove());
+  const before = await widthOf();
+  await page.evaluate(async (percent) => {
+    const face = (weight: number, ...names: string[]) =>
+      `@font-face { font-family: Wider; font-weight: ${weight}; size-adjust: ${percent}%; src: ${names.map((name) => `local('${name}')`).join(', ')}; }`;
+    const style = document.head.appendChild(document.createElement('style'));
+    style.id = 'wider-font';
+    style.textContent = [
+      face(400, 'Segoe UI', 'Arial', 'Helvetica', 'DejaVu Sans', 'Liberation Sans'),
+      face(600, 'Segoe UI Semibold', 'Arial Bold', 'Helvetica Bold', 'DejaVu Sans Bold', 'Liberation Sans Bold'),
+      face(700, 'Segoe UI Bold', 'Arial Bold', 'Helvetica Bold', 'DejaVu Sans Bold', 'Liberation Sans Bold'),
+      'body { font-family: Wider, system-ui, sans-serif; }',
+    ].join('\n');
+    await Promise.all([400, 600, 700].map((weight) => document.fonts.load(`${weight} 16px Wider`)));
+  }, percent);
+  expect((await widthOf()) / before).toBeGreaterThan(percent / 100 - 0.03);
+}
+
 it('fits the longest names at 360 px in both innings and between them', async () => {
   const { matches } = (await (await fetch(`http://localhost:${server.port}/api/matches`)).json()) as MatchesResponse;
   const all = await ballsOverRest(server.port, matches[0]!.matchStartSeq - 1);
@@ -359,20 +407,25 @@ it('fits the longest names at 360 px in both innings and between them', async ()
     await isLoaded(page, 'live');
     if (name !== 'between') heights.push(await page.locator('#view-live .board').evaluate((board) => board.getBoundingClientRect().height));
     // Replay's board is narrower. Both must have room for a long innings, with the strike.
-    if (name === 'chase') await go(page, 'replay').then(() => isLoaded(page, 'replay'));
-    for (const id of name === 'chase' ? (['replay', 'live'] as const) : []) {
-      await go(page, id);
-      const room = await view(page, id).locator('.batters li').first().evaluate((row) => {
-        const copy = row.cloneNode(true) as HTMLElement;
-        copy.querySelector('.player')!.textContent = 'Kabir Ashbourne-Vale';
-        copy.querySelector('.faced')!.textContent = '60 balls';
-        copy.querySelector('.more')!.innerHTML = '<span class="strike">on strike</span><span>12 fours, 10 sixes, SR 245.45</span>';
-        row.parentElement!.append(copy);
-        const found = [...copy.children].filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.className);
-        copy.remove();
-        return found;
-      });
-      expect(room, `${name}, ${id}`).toEqual([]);
+    if (name === 'chase') {
+      const plain = await longestRow(page);
+      for (const [font, percent] of [['the usual font', 100], ['a wider font', 110], ['a very wide font', 150]] as const) {
+        if (percent > 100) await useWiderFont(page, percent);
+        for (const id of ['replay', 'live'] as const) {
+          await go(page, id);
+          await isLoaded(page, id);
+          const row = await longestRow(page, id);
+          const where = `${id}, ${font}`;
+          expect(row.height, where).toBe(plain.height);
+          // Whatever the font, the name never reaches the balls, and all of it is there to be read out.
+          expect(row.nameEnds, where).toBeLessThanOrEqual(row.ballsStart);
+          expect(row.heard, where).toContain('Kabir Ashbourne-Vale');
+          if (percent <= 110) expect(row.cut, where).toEqual([]);
+          else expect(row.cut, where).toContain('player');
+        }
+      }
+      // The checks below then cover the rest of the page with the wider font.
+      await useWiderFont(page, 110);
     }
     const tooWide = await page.evaluate(() => [
       ...(document.documentElement.scrollWidth > innerWidth ? ['the page'] : []),

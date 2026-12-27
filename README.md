@@ -282,7 +282,7 @@ Ask may use 15% of `GEMINI_RPD`: 75 questions a day with 500. After that, keywor
 
 ## How the page works
 
-It looks like an old manual cricket scoreboard: a green board with black number tiles. This look is on the branch `ui-scoreboard`, and isn't on the live link yet.
+It looks like an old manual cricket scoreboard: a green board with black number tiles.
 
 Six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**. A bar with the live score stays under them. On Live, it appears only once the board has scrolled away. Wide screens have two columns.
 
@@ -299,7 +299,7 @@ Six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**.
 - **Look:** light or dark follows the device. The tiles use Bebas Neue, kept in `src/web/fonts` with its licence, so nothing is loaded from another site. Everything else uses the device's own font. There are no animations, so reduced motion needs no setting.
 - **Errors** are tried again automatically, and have a "Try again" button. While the connection is lost, "Reconnecting…" shows by the score in every view.
 
-`tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out. It also checks the longest names at 360 px, in both innings and between them.
+`tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out. It also checks the longest names at 360 px, in both innings and between them. It repeats that check in Live and Replay with a font 10% wider than the device's own. A name that still doesn't fit is cut short with "…" on screen only.
 
 ## How the offline scorecard works
 

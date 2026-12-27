@@ -501,6 +501,7 @@ summary::-webkit-details-marker {
 /* ---- The board, in Live and Replay */
 
 .board {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
@@ -595,9 +596,12 @@ dt {
 }
 
 .player {
+  overflow: hidden;
   font-size: 1.125rem;
   font-weight: 600;
   line-height: 24px;
+  /* Only if the device's font is very wide. A screen reader still gets the whole name. */
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -617,7 +621,13 @@ dt {
   white-space: nowrap;
 }
 
+.more > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .strike {
+  flex-shrink: 0;
   color: var(--key);
   font-weight: 600;
 }
@@ -629,6 +639,18 @@ dt {
   height: 40px;
   padding-top: 6px;
   font-size: 2rem;
+}
+
+/* Room for the longest names in Replay on a 360 px phone. The rows keep their height. */
+@container (max-width: 320px) {
+  .player {
+    font-size: 1rem;
+  }
+
+  .more {
+    gap: 5px;
+    font-size: 0.75rem;
+  }
 }
 
 .message {
