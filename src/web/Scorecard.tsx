@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { scorecardOf, type Extras, type InningsCard } from '../shared/scorecard.js';
 import { savedText } from './connection.js';
 import type { FeedView } from './feed.js';
+import { PlayerName, PlayerPanel } from './PlayerPanel.js';
 import { RunsFor } from './Score.js';
 import { viewOfSaved } from './saved.js';
 import type { SavedMatch } from './storage.js';
@@ -20,7 +21,8 @@ export function Scorecards({ view, savedAt, finished, chosen, onChoose }: {
   onChoose(choice: Choice): void;
 }) {
   const past = chosen === 'finished' ? finished : null;
-  const { match, latest } = past ? viewOfSaved(past) : view;
+  const shown = past ? viewOfSaved(past) : view;
+  const { match, latest } = shown;
   const at = past && savedAt !== null ? past.savedAt : savedAt;
   return (
     <>
@@ -41,7 +43,9 @@ export function Scorecards({ view, savedAt, finished, chosen, onChoose }: {
         {latest?.result && <p>{latest.result}</p>}
         {at !== null && <p className="label">Offline: saved at {savedText(at)}</p>}
       </div>
-      <Scorecard view={past ? viewOfSaved(past) : view} />
+      <PlayerPanel balls={shown.balls}>
+        <Scorecard view={shown} />
+      </PlayerPanel>
     </>
   );
 }
@@ -90,7 +94,7 @@ function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfW
           {batting.map(({ player, runs, balls, fours, sixes, strikeRate, howOut }) => (
             <tr key={player}>
               <th scope="row" className="name">
-                {player} <span className="muted">{howOut ?? 'not out'}</span>
+                <PlayerName name={player} /> <span className="muted">{howOut ?? 'not out'}</span>
               </th>
               <td>
                 <strong>{runs}</strong>
@@ -124,7 +128,7 @@ function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfW
               <strong>
                 <RunsFor runs={score} wickets={wicket} />
               </strong>{' '}
-              {player}, {overs} overs
+              <PlayerName name={player} />, {overs} overs
             </li>
           ))}
         </ol>
@@ -144,7 +148,9 @@ function Innings({ card: { innings, battingTeam, batting, extras, total, fallOfW
         <tbody>
           {bowling.map(({ player, overs, maidens, runs, wickets, economy }) => (
             <tr key={player}>
-              <th scope="row" className="name">{player}</th>
+              <th scope="row" className="name">
+                <PlayerName name={player} />
+              </th>
               <td>{overs}</td>
               <td>{maidens}</td>
               <td>{runs}</td>

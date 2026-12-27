@@ -558,6 +558,13 @@ Argon2id password hashes, computed one at a time so a burst of sign-ups can't de
 
 The app is designed for phones first, with Live, Replay, Scorecard, Predict, Chat and Ask. Each view has loading, empty, error and reconnecting states, keyboard access and screen-reader labels [O].
 
+**Player figures [Y].** On Live and Scorecard, each player's name in the board, the tables, this over, the last wicket and the fall of wickets is a button. It opens a panel with that player's figures for the match on screen. Escape or Close returns to the name. The browser works the figures out from the balls that it already has, so the panel also works offline.
+
+- **Batting:** runs, balls, 4s, 6s, strike rate, dot balls, how out, and runs by over.
+- **Bowling:** overs, maidens, runs, wickets, economy, dot balls, wides, no-balls, and runs by over.
+- **Dot ball [E]:** for a batter, a ball faced with no run off the bat, so a no-ball or a leg-bye can be one, but not a wide. For a bowler, a legal ball with no run against them, so a bye or leg-bye can be one.
+- **Wides and no-balls** count deliveries, not runs.
+
 ### 3.13 Configuration
 
 | Variable | Required | Purpose |
@@ -867,6 +874,7 @@ Rules get unit tests; the pipeline and locking are tested against real Postgres.
 | Simulator | Same seed gives the same match; different seeds differ; 1,000 matches finish legally and meet the accuracy target; extreme chases stay within limits; no real player names |
 | Restart | Server stopped mid-over and at a match change: the rebuilt state equals the uninterrupted one. Two servers at once: one continuous stream. Free plan: wakes and resumes after sleeping |
 | Backup and restore | A restore from the incremental files matches the live database, including after a skipped day, a failed export and late AI lines; restoring an older backup never lowers `seq` |
+| Player figures | Every player in 200 simulated matches against a separate count, at the end and part of the way through; the panel by keyboard, with axe, at 360 px and offline |
 | Offline scorecard | In a real browser: after an offline reload the scorecard matches the server's; first visit offline; a server that is waking up; reconnecting with no ball missing or repeated; an update replaces the old version; blocked and full storage; no token or API reply in any cache; axe offline |
 | Interface | 360 px and desktop widths, keyboard only, automated accessibility check, one real phone |
 

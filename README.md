@@ -302,6 +302,15 @@ Six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**.
 
 `tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out. It also checks the longest names at 360 px, in both innings and between them. It repeats that check in Live and Replay with a font 10% wider than the device's own. A name that still doesn't fit is cut short with "…" on screen only.
 
+### Player figures
+
+On Live and Scorecard, choose a player's name to see their figures for that match. Escape or **Close** goes back to the name.
+
+- **Batting:** runs, balls, 4s, 6s, strike rate, dot balls, how out, and runs by over.
+- **Bowling:** overs, maidens, runs, wickets, economy, dot balls, wides, no-balls, and runs by over.
+- The page works them out from the balls it already has, so they need no request and work offline.
+- A **dot ball** for a batter is a ball faced with no run off the bat. For a bowler, it is a legal ball with no run against them. Byes and leg-byes count against neither.
+
 ## How the offline scorecard works
 
 Open the site once, and the scorecard can be opened again without a connection. The site can also be installed from the browser's menu.
@@ -657,7 +666,8 @@ In this build:
 - The offline scorecard needs one earlier visit with a connection. Browsers can delete saved data, for example when space runs out or after weeks without a visit. A private window forgets it when closed.
 - Offline, the Live view has no commentary list. The latest ball and its over are shown.
 - An earlier match's replay doesn't show the venue, because balls don't carry it. The teams are listed in batting order.
-- Replay has no button for the next match, only for the one before and the current one.
+- Replay has no button for the next match. The list has the last 20, and "Earlier match" goes further back.
+- Player names inside other text, such as a dismissal ("c Cole b Boll") or commentary, don't open the player's figures. Neither do names in Replay.
 - The scorecard covers the current match and the last finished one. Older ones can only be seen in Replay.
 - Over the WebSocket, history is shared between clients but sent uncompressed, so `since=0` uses far more bandwidth than a download with `GET .../balls`.
 - Two predictions are saved at a time, so that balls stay on time. If hundreds of fans predict in the same second on the small free server, the last ones may be refused because the over has started by then. The largest burst tested is 500, on this computer only.

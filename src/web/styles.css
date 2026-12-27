@@ -923,6 +923,143 @@ dt {
   gap: 0 12px;
 }
 
+/* ---- Player names that open their figures, and the panel */
+
+/* 44 px high, but only as much of that counts for the layout as the text around it needs. */
+button.player-name {
+  min-width: 44px;
+  margin: -10px 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 24px;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+button.player-name:hover {
+  text-decoration-style: solid;
+}
+
+/* On the board, a name's button covers both lines of its row, up to the balls. */
+.player:has(.player-name) {
+  overflow: visible;
+}
+
+.player .player-name {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 0 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board .player-name:focus-visible {
+  outline-color: var(--on-board);
+}
+
+/* In a table, it covers the line under the name too. */
+.name .player-name {
+  display: block;
+  margin: -8px 0 -12px;
+  padding: 8px 0 12px;
+}
+
+.name .player-name:last-child {
+  margin-bottom: -8px;
+}
+
+.name .player-name + .muted {
+  display: block;
+}
+
+.more,
+.name .player-name + .muted {
+  pointer-events: none;
+}
+
+.wickets li:has(.player-name) {
+  padding: 10px 4px;
+}
+
+.player-panel {
+  width: min(480px, 100% - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 0 16px 16px;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+
+.player-panel::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.player-panel .head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  background: var(--surface);
+}
+
+.player-panel h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.player-panel section + section {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.figures.bowling {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.figures .tile {
+  padding: 8px 4px 4px;
+  font-size: 1.75rem;
+}
+
+.by-over {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.by-over li {
+  display: grid;
+  text-align: center;
+}
+
+.by-over .tile {
+  padding: 6px 4px 3px;
+  font-size: 1.375rem;
+}
+
 /* ---- Offline, and the two matches of the scorecard */
 
 .needs {

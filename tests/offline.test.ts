@@ -167,6 +167,22 @@ it('shows the server\'s scorecard after a reload without a connection, then goes
   // The score above it is the same match's.
   const total = await page.locator('.total strong').textContent();
   expect((await cardOnScreen(page)).at(-1)!.total).toBe(total);
+  // A player's figures need no connection either.
+  const { player, runs, balls: faced, fours, sixes } = scorecardOf(current!.balls)[0]!.batting[0]!;
+  for (const id of ['live', 'scorecard'] as const) {
+    await go(page, id);
+    const name = id === 'live' ? view(page, id).locator('.player-name').first() : view(page, id).getByRole('button', { name: player, exact: true }).first();
+    const text = await name.innerText();
+    await name.click();
+    const panel = page.locator('dialog[open]');
+    expect(await panel.getByRole('heading', { level: 2 }).innerText()).toBe(text);
+    if (id === 'scorecard') {
+      const shown = await panel.getByLabel('Batting').locator('.figures dd').allInnerTexts();
+      expect(shown.slice(0, 4)).toEqual([runs, faced, fours, sixes].map(String));
+    }
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => document.activeElement!.textContent)).toBe(text);
+  }
 
   // Live has the saved match's summary.
   await go(page, 'live');

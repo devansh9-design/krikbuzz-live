@@ -176,6 +176,8 @@ After a reconnect, the feed recovers from its own last `seq`, and the replay rer
 - **One board** (`src/web/Score.tsx`) serves Live and Replay. Its figures come from the same summary and scorecard functions as before.
 - **The score bar on Live** lies over the page, so that showing it moves nothing.
 
+**Player figures:** `src/web/player-figures.ts` takes a player's lines from the shared scorecard and adds dot balls, extras and runs by over from the same balls. `src/web/PlayerPanel.tsx` shows them in the browser's own modal dialog, which keeps the focus inside. Names are buttons only inside a `PlayerPanel`, so Replay shows them as plain text. If the next match starts while the panel is open, it keeps the match it was opened for.
+
 ## How the page works without a connection
 
 - **The service worker** (`src/web/sw.js`) keeps the built files, and nothing else. The build fills in their names and a version made from their contents (`vite.config.ts`), so any change makes a new version. A new version is installed only if the server already serves it, because during a deployment the old server can still answer.

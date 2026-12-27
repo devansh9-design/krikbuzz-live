@@ -5,6 +5,7 @@ import { BALLS_PER_OVER, oversAfter, OVERS_PER_INNINGS } from '../shared/rules.j
 import type { ScoreFields } from '../shared/scoreboard.js';
 import { scorecardOf } from '../shared/scorecard.js';
 import type { Ball, Match } from '../shared/types.js';
+import { PlayerName } from './PlayerPanel.js';
 import { rate } from './Scorecard.js';
 import { summaryOf, type CurrentBatter, type MatchSummary } from './summary-of.js';
 
@@ -117,7 +118,7 @@ function Batters({ batters }: { batters: readonly CurrentBatter[] }) {
     <ul className="batters">
       {batters.map(({ line, facesNext }) => (
         <li key={line?.player ?? 'new'}>
-          <span className="player">{line?.player ?? 'New batter'}</span>{' '}
+          <span className="player">{line ? <PlayerName name={line.player} /> : 'New batter'}</span>{' '}
           {line && <span className="faced">{count(line.balls, 'ball')}</span>}
           <span className="tile">
             {line && (
@@ -213,7 +214,15 @@ export function CurrentOver({ balls, match }: { balls: readonly Ball[]; match: S
   const title = last ? `Over ${last.over}, ${last.bowler}` : 'Over 1';
   return (
     <section aria-label={title} className="this-over">
-      <h3>{title}</h3>
+      <h3>
+        {last ? (
+          <>
+            Over {last.over}, <PlayerName key={last.bowler} name={last.bowler} />
+          </>
+        ) : (
+          title
+        )}
+      </h3>
       <BallMarks balls={balls} left={left} />
     </section>
   );

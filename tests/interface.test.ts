@@ -339,7 +339,7 @@ it('predicts from Live with one tap, and tells a screen reader by moving the foc
 const longestRow = (page: Page, id: ViewId = 'live') =>
   view(page, id).locator('.batters li').first().evaluate((row) => {
     const copy = row.cloneNode(true) as HTMLElement;
-    copy.querySelector('.player')!.textContent = 'Kabir Ashbourne-Vale';
+    (copy.querySelector('.player-name') ?? copy.querySelector('.player')!).textContent = 'Kabir Ashbourne-Vale';
     copy.querySelector('.faced')!.textContent = '60 balls';
     copy.querySelector('.more')!.innerHTML = '<span class="strike">on strike</span><span>12 fours, 10 sixes, SR 245.45</span>';
     row.parentElement!.append(copy);
@@ -349,7 +349,7 @@ const longestRow = (page: Page, id: ViewId = 'live') =>
       nameEnds: boxOf('.player').right,
       ballsStart: boxOf('.faced').left,
       heard: copy.innerText,
-      cut: [...copy.querySelectorAll('.player, .faced, .more, .more > :last-child')].filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.className),
+      cut: [...copy.querySelectorAll('.player, .player-name, .faced, .more, .more > :last-child')].filter((each) => each.scrollWidth > each.clientWidth).map((each) => each.className),
     };
     copy.remove();
     return found;
@@ -421,7 +421,7 @@ it('fits the longest names at 360 px in both innings and between them', async ()
           expect(row.nameEnds, where).toBeLessThanOrEqual(row.ballsStart);
           expect(row.heard, where).toContain('Kabir Ashbourne-Vale');
           if (percent <= 110) expect(row.cut, where).toEqual([]);
-          else expect(row.cut, where).toContain('player');
+          else expect(row.cut, where).toContain(id === 'live' ? 'player-name' : 'player');
         }
       }
       // The checks below then cover the rest of the page with the wider font.
@@ -555,6 +555,69 @@ it('says when the list of matches is loading, empty or failed, and fits 20 long 
   expect(tooWide).toEqual([]);
   if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/picker.png` });
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  it(`opens a player's figures from Live and Scorecard, by keyboard: ${colorScheme}`, async () => {
+    const page = await open('', { colorScheme });
+    await isLive(page);
+    const { matches } = (await (await fetch(`http://localhost:${server.port}/api/matches`)).json()) as MatchesResponse;
+    // Someone out in this match, so that their figures no longer change.
+    const balls = await ballsOverRest(server.port, matches[0]!.matchStartSeq - 1);
+    const [first] = scorecardOf(balls);
+    const batter = first!.batting.find(({ balls, howOut }) => howOut !== null && balls > 0)!;
+    const bowler = first!.bowling[0]!;
+    const panel = page.locator('dialog[open]');
+    const figures = () => panel.locator('.figures > div').evaluateAll((all) =>
+      Object.fromEntries(all.map((each) => [each.querySelector('dt')!.textContent, each.querySelector('dd')!.textContent])));
+    const focused = () => page.evaluate(() => document.activeElement!.textContent);
+
+    for (const id of ['live', 'scorecard'] as const) {
+      await go(page, id);
+      await isLoaded(page, id);
+      // On Live, the bowlers stay longest: a batter may be out at any ball.
+      const name = id === 'live'
+        ? view(page, id).locator('.bowlers .player-name').first()
+        : view(page, id).getByRole('button', { name: batter.player, exact: true }).first();
+      const text = await name.innerText();
+      await name.focus();
+      await page.keyboard.press('Enter');
+      expect(await panel.getAttribute('aria-labelledby')).toBe('player-panel-title');
+      expect(await panel.getByRole('heading', { level: 2 }).innerText()).toBe(text);
+      expect(await focused()).toBe('Close');
+      expect(await violations(page)).toEqual([]);
+      expect(await smallTargets(page)).toEqual([]);
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/panel-${id}-${colorScheme}.png` });
+      await page.keyboard.press('Escape');
+      await expect.poll(() => panel.count()).toBe(0);
+      expect(await focused()).toBe(text);
+    }
+
+    const card = view(page, 'scorecard').locator('section').first();
+    await card.getByRole('button', { name: batter.player, exact: true }).first().click();
+    const { runs, balls: faced, fours, sixes, strikeRate, howOut } = batter;
+    expect(await figures()).toMatchObject({
+      Runs: String(runs), Balls: String(faced), '4s': String(fours), '6s': String(sixes), 'Strike rate': strikeRate!.toFixed(2),
+    });
+    expect(await panel.innerText()).toContain(howOut!);
+    await panel.getByRole('button', { name: 'Close' }).click();
+    expect(await focused()).toBe(batter.player);
+    await card.locator('table').nth(1).getByRole('button', { name: bowler.player, exact: true }).click();
+    expect(await panel.getByLabel('Bowling').innerText()).toContain(bowler.overs);
+    expect(await page.evaluate(() => {
+      const dialog = document.querySelector('dialog[open]')!;
+      return dialog.scrollWidth - dialog.clientWidth;
+    })).toBe(0);
+
+    // Back changes the view, and a panel left open must not block the new one.
+    await page.goBack();
+    await view(page, 'live').waitFor();
+    await expect.poll(() => panel.count()).toBe(0);
+    await expect.poll(focused).toBe('Live');
+    await go(page, 'replay');
+    await isLoaded(page, 'replay');
+    expect(await view(page, 'replay').locator('.player-name').count()).toBe(0);
+  });
+}
 
 it('has a loading state and an error with a retry in every view', async () => {
   const context = await browser.newContext({ viewport: PHONE });

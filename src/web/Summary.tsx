@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { Ball } from '../shared/types.js';
+import { PlayerName } from './PlayerPanel.js';
 import { BallMarks, count, RunsFor, type Figures, type Score } from './Score.js';
 import { Column, rate, Sum } from './Scorecard.js';
 
@@ -38,7 +39,7 @@ export function Summary({ match, figures: { summary }, latest, previousResult = 
             {bowlers.map(({ player, overs, maidens, runs, wickets, economy }, index) => (
               <tr key={player}>
                 <th scope="row" className="name">
-                  {player} <span className="muted">{index === 0 ? 'current' : 'previous'}</span>
+                  <PlayerName name={player} /> <span className="muted">{index === 0 ? 'current' : 'previous'}</span>
                 </th>
                 <td>{overs}</td>
                 <td>{maidens}</td>
@@ -57,7 +58,7 @@ export function Summary({ match, figures: { summary }, latest, previousResult = 
           {lastWicket && (
             // The board has the runs, under "Last out".
             <Sum label="Last wicket">
-              {lastWicket.player} {lastWicket.howOut}, off {count(lastWicket.balls, 'ball')},{' '}
+              <PlayerName key={lastWicket.player} name={lastWicket.player} /> {lastWicket.howOut}, off {count(lastWicket.balls, 'ball')},{' '}
               <RunsFor runs={lastWicket.score} wickets={lastWicket.wicket} /> in {lastWicket.overs} overs
             </Sum>
           )}

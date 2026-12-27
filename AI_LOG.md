@@ -1586,3 +1586,39 @@ The names now fit, and the scoreboard look is live. It is commit `4425fe4`, merg
 - **Not checked live:** predicting, chatting and asking while logged in.
 
 This exchange is added to AI_LOG.md but not committed, because it came after the commit.
+
+## 27 Dec 2026, match picker and player figures
+
+**Prompt**
+
+````text
+Create a branch, match-picker, from the updated main. Two parts, one commit each. Don't change existing figures or formulas. Never return the match seed or cycle number.
+
+1. MATCH PICKER. Add a read-only, public GET /api/matches/:id/history: the last 20 finished matches, newest first, with matchStartSeq, both teams, both innings' scores, result, venue and end time. One efficient query, under the shared database limit. In Replay, list them with the current match first. Choosing one replays it, loading only that match's balls, at most 300 a request. Loading, empty and error states with retry.
+
+2. PLAYER PANEL. On Live and Scorecard, each player's name is a button that opens their figures for this match. Batter: runs, balls, 4s, 6s, SR, dot balls, how out, runs by over. Bowler: overs, maidens, runs, wickets, economy, dot balls, wides, no-balls, runs by over. Worked out in the browser. Escape or Close returns focus to the name. Must work offline.
+
+TESTS: history against the database, including ties and fewer than 20 matches; player figures against a separate count for 200 simulated matches; axe, keyboard, 360 px.
+FINISH: full suite and the build. Update SPEC, README and AI_LOG. Push only this branch; don't merge. Short summary.
+````
+
+**Response**
+
+Both parts are done on `match-picker`, one commit each, and only that branch is pushed. Nothing is merged, and existing figures and formulas are unchanged.
+
+**Match picker**
+- `GET /api/matches/:id/history` returns the last 20 finished matches from one query, under the shared limit. It took about 5 ms on this computer with a week of balls (241,920).
+- It never returns the seed or cycle number. I added one field you didn't list, `lastSeq`, the match's last ball, so Replay can request exactly that match's balls.
+- In Replay, "Choose a match" opens the list, with the current match first.
+
+**Player panel**
+- Names are buttons on the board, in the tables, this over, the last wicket and the fall of wickets. Names inside other text, such as "c Cole b Boll" or commentary, are not.
+- The scorecard's fall of wickets is taller, to give each name a 44 px target.
+- **Dot balls:** the project had no definition, so please check mine. For a batter, it is a ball faced with no run off the bat. For a bowler, it is a legal ball with no run against them. Byes and leg-byes count against neither.
+
+**Checks**
+- **Full suite:** 1,065 of 1,066 passed. The failure is the server timing check in `tests/servers.test.ts` that also failed in the scoreboard work: 353 ms against a 300 ms limit. Its file then passed 3 out of 3 times alone.
+- **New tests:** they cover everything you listed, including ties, fewer than 20 matches and the 200 simulated matches. The panel was also tested offline.
+- **Build:** passes.
+
+SPEC, README, ARCHITECTURE and AI_LOG are updated.
