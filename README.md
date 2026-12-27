@@ -1,10 +1,12 @@
 # Krikbuzz Live
 
-Krikbuzz Live is a real-time match centre for simulated T20 cricket, with ball-by-ball scores that recover missed balls after a dropped connection. Fans predict each over for leaderboard points, chat with AI moderation, read AI commentary and ask questions answered from match data. It also has replay, a scorecard that works offline, and probabilities calibrated from Cricsheet data.
+Krikbuzz Live is a real-time match centre for simulated T20 cricket: live scores that recover missed balls, over predictions, moderated chat, AI commentary and Ask the match.
+Built with TypeScript, React, Fastify, WebSockets and PostgreSQL. Every ball is saved with a sequence number before it is sent, and Ask takes its numbers from stored data, not from the AI.
+Next, I'd run several servers with Redis pub/sub, add push notifications for wickets and write AI innings summaries.
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: all mandatory features are built and on the live link.** M3 and M5 are still in progress, for the reasons in the table below. The offline scorecard bonus is done. Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay, and a player's name opens their figures for the match. Watching never needs a login.
+**Status: all mandatory features are built and on the live link.** M3 and M5 are done, each with a known limit that the table below explains. The offline scorecard bonus is done. Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay, and a player's name opens their figures for the match. Watching never needs a login.
 
 **The demo isn't always running.** The free server sleeps when nobody visits. Between 26 Dec at 21:39 and 27 Dec at 13:28 IST, play stopped twice, for 3 h 9 min and 8 h 56 min ([details](#limits-of-the-free-plans)).
 
@@ -20,7 +22,7 @@ A real-time cricket match centre: live ball-by-ball scores, over predictions wit
 
 ## Feature status
 
-A feature is marked **Done** only once its tests pass on the live link.
+A feature is marked **Done** only once its tests pass on the live link. **Done, with a known limit** means that it works there but misses a target, which its row explains.
 
 | Feature | Status |
 |---|---|
@@ -28,13 +30,13 @@ A feature is marked **Done** only once its tests pass on the live link.
 | M2 Live feed and scoreboard | **Done.** Checked on the live link on 26 Dec 2026: `test:predict` passed, and [a full download](#download-sizes) had all 22,140 balls, none missing or repeated, while live balls kept arriving. On 25 Dec, `sandbox` played one match of 245 balls, all in order, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated). **Not run:** a full download on Render at full size, 241,920 balls (SPEC section 8) |
 | Replay (SPEC 3.6) | **Done.** [How it works](#how-replay-works). Checked on the live link on 26 Dec 2026: a replay at 10x, both commentary labels, the live score and Back to Live. The list of finished matches was [checked there on 27 Dec](#last-check-of-the-live-link) |
 | Player figures (SPEC 3.12) | **Done.** [How they work](#player-figures). [Checked on the live link](#last-check-of-the-live-link) on 27 Dec 2026, also offline |
-| M3 Realtime and reconnect | In progress, for one reason: close codes 4400, 4404 and 1001 [don't reach clients on Render](#earlier-runs), and no fix has been found. [The load test](#load-test-live-link) passed on the live link again on 27 Dec 2026: 50 clients, 300 s, no ball lost. 50 clients with `since=0` at 1 and 7 days of history [passed locally](#catching-up-over-the-websocket), as SPEC section 8 asks |
+| M3 Realtime and reconnect | **Done, with a known limit:** close codes 4400, 4404 and 1001 [don't reach clients on Render](#earlier-runs), and no fix has been found. They are our own target, not the brief's. [The load test](#load-test-live-link) passed on the live link again on 27 Dec 2026: 50 clients, 300 s, no ball lost. 50 clients with `since=0` at 1 and 7 days of history [passed locally](#catching-up-over-the-websocket), as SPEC section 8 asks |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
-| M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). On the live link on 26 Dec 2026, abuse was always blocked and the sixth message refused. Replies [missed the 2.5 s target](#how-chat-is-checked) in one of the last two runs |
+| M5 Fan chat and moderation | **Done, with a known limit:** when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). On the live link on 26 Dec 2026, abuse was always blocked and the sixth message refused. Replies [missed the 2.5 s target](#how-chat-is-checked) in one of the last two runs. That target is our own, not the brief's |
 | M6 AI commentary and Ask the match | **Done.** On the live link on 26 Dec 2026, 18,395 of 18,397 balls over an hour old had an AI line (99.99%). The other 2 kept a fallback after 5 rejections. While watched, 95.7% of lines came within 40 s without a backlog ([target 95%](#commentary-on-the-live-link)). In that run Render restarted the server, which stopped play for 85 s, so `test:commentary` failed on the gap between balls. [Ask the match](#how-ask-the-match-works) passed `test:ask` |
 | M7 Mobile interface and accessibility | **Done.** [Six views, a scorecard and accessibility checks](#how-the-page-works). Checked on a real phone on the live link on 26 Dec 2026. The scoreboard look came after that, and was checked there only in a desktop browser at 360 px |
 | Bonus: offline scorecard | **Done.** [Saved on the device](#how-the-offline-scorecard-works). Checked on a real phone on the live link on 26 Dec 2026 |
-| G1 Redis scaling, G2 innings summary | Not planned |
+| G1 Redis scaling, G2 innings summary | Not in this build. Possible next steps |
 
 ## Setup
 
@@ -688,7 +690,7 @@ Each ball's row is written again when it is reserved and when its line is saved,
 | Role | Login |
 |---|---|
 | Fan | `judge@example.com` / `Judge123$` |
-| Admin | Sent privately with the submission, never stored in this repo |
+| Admin | `admin@example.com` / `Admin123$`. Public demo admin. It can only start the extra `sandbox` match. |
 
 ## Known limitations
 

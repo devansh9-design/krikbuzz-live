@@ -1,6 +1,6 @@
 # Krikbuzz Live: technical specification
 
-Status: **revision 12**. All mandatory features are built. M3 and M5 are still in progress, for the reasons in the README. Section 3.9 was calibrated, and a restore from our own backups passed, on 26 Dec 2026. O1 was decided on 24 Dec 2026: the database is Supabase. O2 was decided on 26 Dec 2026: the five other Render services are suspended for January. One decision, O3, is open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
+Status: **revision 12**. All mandatory features are built. M3 and M5 are done, each with a known limit that the README explains. Section 3.9 was calibrated, and a restore from our own backups passed, on 26 Dec 2026. O1 was decided on 24 Dec 2026: the database is Supabase. O2 was decided on 26 Dec 2026: the five other Render services are suspended for January. One decision, O3, is open (section 1), and unproven claims are listed under "Evidence required" (section 8). Provider limits were checked on 23 Dec 2026.
 
 Labels, used where the source matters:
 
@@ -39,6 +39,10 @@ Decided on 24 Dec 2026, on the free plan in Singapore. It avoids Render's 30-day
 ### Decided: O2, all five other Render services are suspended in January
 
 Decided on 26 Dec 2026 [Y]: you suspend them from 1 to 31 January. All services in the workspace share 750 free hours a month, and this project alone needs 744 in January, which leaves only 6. If the hours run out, every free service is suspended until the next month. **Still to do on 1 Jan.**
+
+### Decided: the admin login is public
+
+Decided on 27 Dec 2026 [Y]: the demo admin's login is in the README, because the submission form has no private field. That admin can only start the extra `sandbox` match.
 
 **Recommendation [E], not a decision**
 
@@ -136,7 +140,7 @@ If the service sleeps, the match pauses, the next visitor waits about a minute, 
 | 6 | Fan chat | 10 |
 | 8 | **One bonus:** offline scorecard (PWA) [Y]. **Done**, see 3.14 | up to 30 |
 
-Points decide where extra effort goes. Build order follows dependencies, so auth and the live feed come first. The bonus starts only when every mandatory item works on the live link. **G1 and G2 are not planned** [Y].
+Points decide where extra effort goes. Build order follows dependencies, so auth and the live feed come first. The bonus starts only when every mandatory item works on the live link. **G1 and G2 are not planned for this build** [Y].
 
 ---
 
@@ -228,7 +232,7 @@ Paths, methods and request fields are [O]. Access rules are [Y], except admin-on
 
 **Validation:** email up to 254 characters; password 6 to 128; name 1 to 50; chat text 1 to 300; question 1 to 300; innings 1 or 2; over 1 to 20; bucket exactly `0-5`, `6-10` or `11+`; `since` a whole number of 0 or more. Unknown body fields are ignored, including `role` at signup.
 
-**Authentication:** `Authorization: Bearer <token>`. The token is signed with `JWT_SECRET`, holds only the user id and expiry, and lasts 7 days. The server reads the role from the database on every admin request. Signup always creates a `fan`. The only admin is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+**Authentication:** `Authorization: Bearer <token>`. The token is signed with `JWT_SECRET`, holds only the user id and expiry, and lasts 7 days. The server reads the role from the database on every admin request. Signup always creates a `fan`. The only admin is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The live demo's admin login is public (section 1).
 
 **Login limit [E]:** 10 failed attempts for one email **from one IP address** in 15 minutes, then 429. Counting both together means nobody can lock another person, or the admin, out from elsewhere, and many fans or tests behind one address don't block each other. On Render, the visitor's address is read only from `CF-Connecting-IP`: Render's proxy sets it, and refuses a request that brings its own with 403. `X-Forwarded-For` is never used, because a value sent by the visitor stays in it, so Fastify's `trustProxy` stays off. Anywhere else, the connection's own address is used. The addresses of one IPv6 /64 count as one, because a single visitor usually has a whole /64.
 
@@ -911,13 +915,13 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 ## 9. Submission checklist
 
 - [x] Repo public, with genuine commits spread across the build days
-- [x] No secrets in the repo or its history
+- [x] No secrets in the repo or its history. The two demo logins in the README are public on purpose
 - [ ] Live link works in a private window, on a phone and after 30 idle minutes
 - [ ] Contract and 50-client tests pass on the live link
 - [x] README: setup, `.env.example`, fan test login, feature status, AI usage log
 - [x] ARCHITECTURE.md: diagram, data model, trade-offs
 - [x] Cricsheet credit in place
-- [ ] Admin login sent privately
+- [x] Admin login in the README, because the submission form has no private field
 - [x] Three-line description
 - [x] No payment method on Render and no billing on the Gemini project
 - [x] README states every limitation in section 1, with measured results

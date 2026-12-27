@@ -6,7 +6,7 @@ Prompts given to the AI assistant (Claude Code, Claude Opus 5.6) and its respons
 
 - Oldest first, one entry for each exchange. Times are IST.
 - Prompts are copied word for word. Responses are the assistant's final reply; its working steps are left out.
-- Passwords, API keys, email addresses and other private details are replaced with `[removed]`, because this repo is meant to be public.
+- Passwords, API keys, email addresses and other private details are replaced with `[removed]`, because this repo is meant to be public. The README's two demo logins are public, so they stay.
 
 ---
 
@@ -1707,3 +1707,37 @@ The notice is in the page footer and on the sign-up form, and the docs are updat
 4. Account limits filled in, which needs only the Render hours.
 
 The live site was checked after this entry was committed.
+
+## 27 Dec 2026, M3 and M5 done with known limits, and a public admin login
+
+**Prompt**
+
+````text
+Docs only. Don't change code or tests.
+
+1. README feature status: change M3 and M5 from "In progress" to "Done, with a known limit". Keep the explanations. The limits miss our own stricter targets, not the brief. Fix every other line that calls them in progress, including the Status paragraph and SPEC.md.
+
+2. README "Test logins", Admin row: `admin@example.com` / `Admin123$`. Add: "Public demo admin. It can only start the extra `sandbox` match." .
+
+3. Update every line in README and SPEC.md that says the admin login is sent privately. Record the change as my decision: the submission form has no private field.
+
+4. Replace the description at the top of the README with:
+Krikbuzz Live is a real-time match centre for simulated T20 cricket: live scores that recover missed balls, over predictions, moderated chat, AI commentary and Ask the match.
+Built with TypeScript, React, Fastify, WebSockets and PostgreSQL. Every ball is saved with a sequence number before it is sent, and Ask takes its numbers from stored data, not from the AI.
+Next, I'd run several servers with Redis pub/sub, add push notifications for wickets and write AI innings summaries.
+
+5. Add this to AI_LOG.md in its usual format.
+
+Check that no other line contradicts these. Show me the diff, then stop. Don't commit or push.
+````
+
+**Response**
+
+The docs are changed as you asked, but not committed or pushed. No code or tests changed.
+
+- **M3 and M5** now say "Done, with a known limit" in README, and SPEC and ARCHITECTURE no longer call them in progress. README also explains what that status means, because its rule was that "Done" needs every test to pass live.
+- **M5 wording:** README calls the 2.5 s reply target ours, not the brief's. It doesn't say that about local rules deciding when Gemini is slow, because SPEC and your note of 26 Dec say the brief requires AI moderation.
+- **Admin login:** it is in README's "Test logins". SPEC section 1 records it as your decision, and the section 9 item is reworded and ticked.
+- **Description:** replaced. README and SPEC now say Redis scaling and innings summaries aren't in this build, so they fit your "Next" line.
+
+**Before you push:** I didn't check that this admin login works on the live site. Render's `ADMIN_EMAIL` and `ADMIN_PASSWORD` must match it. If the email changes, the old admin account stays an admin.

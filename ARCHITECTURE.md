@@ -1,6 +1,6 @@
 # Krikbuzz Live: architecture
 
-**Status: built.** That includes the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the page with its six views, login form and offline scorecard, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, the REST endpoints listed in the README, and our own backups. The README's feature table says what is still in progress.
+**Status: built.** That includes the simulator, calibrated from Cricsheet data, the timer, the ball pipeline with scoring, the WebSocket hub for balls and over results, the page with its six views, login form and offline scorecard, predictions and leaderboard, moderated chat, AI commentary, Ask the match, accounts and roles, the admin-only `sandbox` match, the `matches`, `match_cycles`, `balls`, `users`, `predictions`, `chat_messages` and `ai_usage` tables, the REST endpoints listed in the README, and our own backups. The README's feature table lists the known limits of M3 and M5.
 
 [SPEC.md](SPEC.md) is the main document. This file explains how the system fits together and why. If the two disagree, SPEC.md is right and this file needs fixing.
 
