@@ -245,7 +245,7 @@ A **match cycle** is one complete T20 match inside the permanent `demo` match ce
 | Balls created one at a time from a secret seed | Nobody can look up future overs | A match can't be prepared or cached in advance |
 | `since=0` returns the full history | Follows the brief exactly | Large downloads that could use up Render's 5 GB monthly bandwidth, though REST ones are about 10 times smaller compressed |
 | Compressed blocks kept in memory | A second full download costs almost no CPU or database reads | About 15 KB for each 500 balls, up to 48 MB for each match centre |
-| Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target of 95% within 40 s was **missed** on the live link on 26 Dec: 83.0% |
+| Commentary written in batches | Has a chance of fitting a free quota | Lines arrive after the ball; the target of 95% within 40 s was **missed** during a backlog on the live link on 26 Dec (83.0%), and met without one (95.7%) |
 | Replay runs only in the browser | One fan's replay can't affect another | The browser must load the older balls |
 | Six views in one page, no router | Switching is instant and loses nothing | Every view is rendered, even when hidden |
 | The page comes from the network first, with a saved copy after 4 s | A new deployment shows at once | On a very slow connection, the old version can open once more |

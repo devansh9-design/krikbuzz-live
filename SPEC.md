@@ -59,7 +59,7 @@ These are open conflicts, not solved problems. The README will report them with 
 | M5: **AI** moderation of chat | Same quota | AI checks each message the local list doesn't already block, while quota lasts. After that, local rules alone decide, which is **not AI moderation** |
 | M6: Ask the match | Same quota | AI interprets questions while quota lasts, then keyword matching does. Numbers come from the database either way |
 | Always-live demo, a ball at least every 3 s | The free server sleeps, restarts and has a monthly hour limit | See "Sleeping" below |
-| Every ball to 50 clients within 1 s | 0.1 CPU; not measured yet | Tested on 24 Dec. A failure is reported, not hidden |
+| Every ball to 50 clients within 1 s | 0.1 CPU | Tested on 24 Dec, when 1 of 4 runs broke this limit. Every run since has passed, most recently on 27 Dec (288 ms at most) |
 | Full history for every client that asks for `since=0` | 5 GB of bandwidth a month | Every ball is sent, but heavy use could suspend the service (3.5) |
 | Persistent storage and a live link to 31 Jan | Supabase pauses a free project after a week of inactivity and allows 500 MB. We found no stated expiry | The match writes a ball every 2.5 s while the server is awake. Size is checked weekly, and we keep our own backups (section 5). A restore from them passed on 26 Dec |
 
@@ -460,7 +460,7 @@ To fit a free quota, one worker sends **batches** of waiting balls. Someone is "
 | Nobody is watching | Every 20 minutes, all waiting balls, usually 480 new ones plus any rejected. One scheduled request a run, newest match first | 72 a day | Within about 25 minutes |
 | A fan arrives when nobody was watching | At once, waiting balls of the current match | At most one join request a minute | About 30 s |
 
-**Measured on the live link on 26 Dec, over 15 minutes:** all 335 balls judged got an AI line, but only 83.0% within 40 s, so the watched target was **missed** (median 25.2 s, 95% within 56.2 s, slowest 86.1 s). The worker was also catching up with about 11,000 old balls. The other two targets haven't been measured. README has the details.
+**Measured on the live link on 26 Dec, 15 minutes each time:** every ball judged got an AI line. While the worker was also catching up with about 11,000 old balls, only 83.0% of 335 came within 40 s, so the watched target was **missed**. Without a backlog, 95.7% of 302 did, so it was met. The other two targets haven't been measured. README has the details.
 
 **Left-over balls.** A run can have more balls than fit in one batch. What is left is sent straight afterwards from the retry reserve, or in the next run if the reserve is used up. With 5% of lines rejected, a test shows that the queue doesn't keep growing.
 
@@ -910,7 +910,7 @@ Nothing here counts as validated until its last column says **Passed**, with a d
 - [ ] Account limits in section 1 filled in
 - [x] A restore from the routine backups passed
 - [x] O2 decided, and O3 if work slipped
-- [ ] Every row of "Evidence required" passed, or reported in the README as a limitation
+- [x] Every row of "Evidence required" passed, or reported in the README as a limitation
 - [x] AI commentary share and delay measured on the live link
 - [x] Chat shows the AI processing notice
 - [ ] Gemini eligibility checked, and any notice it calls for added

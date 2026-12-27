@@ -2,9 +2,11 @@
 
 A real-time cricket match centre: live ball-by-ball scores, over predictions with a leaderboard, fan chat, AI commentary and "Ask the match". The demo plays a continuous series of **simulated** T20 matches between fictional teams.
 
-**Status: all mandatory features are built and on the live link.** M3 and M5 are still in progress, for the reasons in the table below. The offline scorecard bonus is done. Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay. Watching never needs a login.
+**Status: all mandatory features are built and on the live link.** M3 and M5 are still in progress, for the reasons in the table below. The offline scorecard bonus is done. Simulated T20 matches play one after another by themselves, one ball every 2.5 s, and every open page shows each ball as it happens. Every ball is saved in PostgreSQL first, so play continues after a restart, and a page that loses its connection gets the balls it missed. Visitors can sign up and log in, predict the runs in the next over, climb a leaderboard and chat, and an admin can start an extra match called `sandbox`. Balls get a line of AI commentary soon after they are bowled, and logged-in fans can ask questions about the current match. The page has six views, Live, Replay, Scorecard, Predict, Chat and Ask, with the live score always on screen. Any stored match can be played again in Replay, and a player's name opens their figures for the match. Watching never needs a login.
 
-**Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute. The live database was reset on 26 Dec 2026, after the checks described below, so their ball numbers no longer match the live match.
+**The demo isn't always running.** The free server sleeps when nobody visits. Between 26 Dec at 21:39 and 27 Dec at 13:28 IST, play stopped twice, for 3 h 9 min and 8 h 56 min ([details](#limits-of-the-free-plans)).
+
+**Live link:** https://krikbuzz-live-z1it.onrender.com (first deployed on 24 Dec 2026: Render's free plan and a Supabase database, both in Singapore). The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute. The live database was reset on 26 Dec 2026 at about 21:39 IST. Checks dated before that used the old one, so their ball numbers no longer match the live match.
 
 ## Documents
 
@@ -22,12 +24,13 @@ A feature is marked **Done** only once its tests pass on the live link.
 |---|---|
 | M1 Auth and roles | **Done.** `test:auth`, the login limit and the 50 sign-up test passed on the live link on 25 Dec 2026 |
 | M2 Live feed and scoreboard | **Done.** Checked on the live link on 26 Dec 2026: `test:predict` passed, and [a full download](#download-sizes) had all 22,140 balls, none missing or repeated, while live balls kept arriving. On 25 Dec, `sandbox` played one match of 245 balls, all in order, while `demo` carried on. Scores are [calibrated](#how-the-simulator-was-calibrated). **Not run:** a full download on Render at full size, 241,920 balls (SPEC section 8) |
-| Replay (SPEC 3.6) | **Done.** [How it works](#how-replay-works). Checked on the live link on 26 Dec 2026: a replay at 10x, both commentary labels, the live score and Back to Live |
-| M3 Realtime and reconnect | In progress. for one reason: close codes 4400, 4404 and 1001 [don't reach clients on Render](#earlier-runs), and no fix has been found. [The load test](#load-test-live-link) passed on the live link on 26 Dec 2026: 50 clients, 300 s, no ball lost. 50 clients with `since=0` at 1 and 7 days of history [passed locally](#catching-up-over-the-websocket), as SPEC section 8 asks |
+| Replay (SPEC 3.6) | **Done.** [How it works](#how-replay-works). Checked on the live link on 26 Dec 2026: a replay at 10x, both commentary labels, the live score and Back to Live. The list of finished matches was [checked there on 27 Dec](#last-check-of-the-live-link) |
+| Player figures (SPEC 3.12) | **Done.** [How they work](#player-figures). [Checked on the live link](#last-check-of-the-live-link) on 27 Dec 2026, also offline |
+| M3 Realtime and reconnect | In progress, for one reason: close codes 4400, 4404 and 1001 [don't reach clients on Render](#earlier-runs), and no fix has been found. [The load test](#load-test-live-link) passed on the live link again on 27 Dec 2026: 50 clients, 300 s, no ball lost. 50 clients with `since=0` at 1 and 7 days of history [passed locally](#catching-up-over-the-websocket), as SPEC section 8 asks |
 | M4 Predictions and leaderboard | **Done.** `test:predict`, and the load test with 50 sign-ups and predictions, passed on the live link on 26 Dec 2026 |
 | M5 Fan chat and moderation | In progress, for one reason: when Gemini is slow, [some messages are checked by local rules, not AI](#how-chat-is-checked). On the live link on 26 Dec 2026, abuse was always blocked and the sixth message refused. Replies [missed the 2.5 s target](#how-chat-is-checked) in one of the last two runs |
 | M6 AI commentary and Ask the match | **Done.** On the live link on 26 Dec 2026, 18,395 of 18,397 balls over an hour old had an AI line (99.99%). The other 2 kept a fallback after 5 rejections. While watched, 95.7% of lines came within 40 s without a backlog ([target 95%](#commentary-on-the-live-link)). In that run Render restarted the server, which stopped play for 85 s, so `test:commentary` failed on the gap between balls. [Ask the match](#how-ask-the-match-works) passed `test:ask` |
-| M7 Mobile interface and accessibility | **Done.** [Six views, a scorecard and accessibility checks](#how-the-page-works). Checked on a real phone on the live link on 26 Dec 2026 |
+| M7 Mobile interface and accessibility | **Done.** [Six views, a scorecard and accessibility checks](#how-the-page-works). Checked on a real phone on the live link on 26 Dec 2026. The scoreboard look came after that, and was checked there only in a desktop browser at 360 px |
 | Bonus: offline scorecard | **Done.** [Saved on the device](#how-the-offline-scorecard-works). Checked on a real phone on the live link on 26 Dec 2026 |
 | G1 Redis scaling, G2 innings summary | Not planned |
 
@@ -192,7 +195,7 @@ It compares the restored copy with the live database as it was at the last backu
 | Restore both | 23,910 `demo` balls, up to `seq` 23910 | 5.6 s |
 | Compare | **Passed:** all 18 checks, including the last score (137/4 after 75 legal balls) and the points of all 54 fans | 5.4 s |
 
-### API so far
+### API
 
 | Endpoint | Returns |
 |---|---|
@@ -300,7 +303,7 @@ Six tabs stay on screen: **Live, Replay, Scorecard, Predict, Chat** and **Ask**.
 - **Look:** light or dark follows the device. The tiles use Bebas Neue, kept in `src/web/fonts` with its licence, so nothing is loaded from another site. Everything else uses the device's own font. There are no animations, so reduced motion needs no setting.
 - **Errors** are tried again automatically, and have a "Try again" button. While the connection is lost, "Reconnecting…" shows by the score in every view.
 
-`tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out. It also checks the longest names at 360 px, in both innings and between them. It repeats that check in Live and Replay with a font 10% wider than the device's own. A name that still doesn't fit is cut short with "…" on screen only.
+`tests/summary.test.ts` compares the summary with a separate count after every ball of 200 simulated matches. `tests/interface.test.ts` checks all of this in a real browser. It runs axe on every view, at 360 px and 1280 px, in light and dark, logged in and out. It also covers the list of matches and the player panel, by keyboard. It checks the longest names at 360 px, in both innings and between them. It repeats that check in Live and Replay with a font 10% wider than the device's own. A name that still doesn't fit is cut short with "…" on screen only.
 
 ### Player figures
 
@@ -384,7 +387,9 @@ npm run build; npm run calibrate:check
 
 The gap also means that about 34 fewer balls were bowled. Lines for the balls bowled just before it were probably late for the same reason. Just before run 2, 981 of the last 1,000 balls had an AI line. Google answered 503 to two requests in the last minutes of the run. The run wasn't repeated.
 
-**Coverage of all balls: 99.99%.** On 26 Dec 2026, 18,395 of the 18,397 live balls over an hour old had an AI line. The other 2 kept a fallback after Gemini's line was rejected 5 times. The goal in SPEC 3.11 is at least 99% within 24 hours.
+**Coverage since the reset: 100%.** On 27 Dec 2026 at 13:28 IST, all 3,934 live balls over an hour old had an AI line.
+
+**Coverage before the reset: 99.99%.** On 26 Dec 2026, 18,395 of the 18,397 live balls over an hour old had an AI line. The other 2 kept a fallback after Gemini's line was rejected 5 times. The goal in SPEC 3.11 is at least 99% within 24 hours.
 
 ### Run 1 in detail
 
@@ -425,9 +430,39 @@ It ran for 15 minutes, received 359 balls and judged 335.
 - Most lines still rejected name the wrong batter. That is Gemini's mistake, and it comes in runs of neighbouring balls.
 - About 34,800 accepted lines were reduced to about 750 sentence patterns by a separate script, and read. None was false. The lines are plain and alike, because the checker allows only words known to be safe.
 
+## Last check of the live link
+
+**Passed** on 27 Dec 2026 from 13:21 to 13:28 IST, after the last code change (`385737d`) was deployed. The checks ran one after another, logged out, and created no accounts or messages.
+
+| Check | Result |
+|---|---|
+| `GET /api/matches/demo/history` | 200, with the last 20 finished matches. Teams, scores, results and end times agree with a separate count of their balls, 20 of 20. No field has a seed or cycle number |
+| Six views in Edge at 360 px | All load, with no axe problem, sideways scrolling or page error |
+| Live balls in the browser | 16 in a row, at most 2.8 s apart |
+| Player panel on Live and Scorecard | Opens, no axe problem, and Escape returns to the name |
+| An earlier match in Replay | Chosen from the list: one request, for exactly its 191 balls. Its last over was played to the stored result and score |
+| Offline, then online | After a reload without a connection, Live and Scorecard showed the saved match, and a player panel opened. The page then went live by itself |
+| Load test, 50 clients for 300 s | [Passed](#load-test-live-link) |
+
+**Not checked this time:** anything that needs a login (predicting, chatting, asking), and a real phone.
+
 ## Load test (live link)
 
-**Latest run: passed.** On 26 Dec 2026 at 20:30 IST, with the shared catch-up history deployed, 50 clients watched the live link for 300 s (119 balls, `seq` 24069 to 24187). 10 were cut off and reconnected. No other check was running.
+**Latest run: passed.** On 27 Dec 2026 at 13:23 IST, with the last code change deployed, 50 clients watched the live link for 300 s (119 balls, `seq` 5246 to 5364), without sign-ups. 10 were cut off and reconnected. No other check was running.
+
+| Check | Result | Limit |
+|---|---|---|
+| Missing, repeated or out-of-order balls | 0 | 0 |
+| First to last client receiving a ball | median 5 ms, 95% 44 ms, maximum 288 ms | 1 s |
+| Received after `emittedAt` | median -23 ms, maximum 279 ms | Warning above 1 s (median) |
+| Longest gap between balls | 2.87 s | 3 s |
+| Other lost connections | 0 | |
+
+A negative delay means that the two clocks differ, so that row says little about speed.
+
+### Earlier runs
+
+**26 Dec 2026, 20:30 IST: passed.** With the shared catch-up history deployed, with the shared catch-up history deployed, 50 clients watched the live link for 300 s (119 balls, `seq` 24069 to 24187). 10 were cut off and reconnected. No other check was running.
 
 | Check | Result | Limit |
 |---|---|---|
@@ -438,8 +473,6 @@ It ran for 15 minutes, received 359 balls and judged 335.
 | Other lost connections | 0 | |
 
 A negative delay means that the two clocks differ, so that row says nothing about speed here.
-
-### Earlier runs
 
 **26 Dec 2026, 18:38 IST: passed,** with the compressed history deployed. 119 balls, none missing or repeated, at most 326 ms from first to last client, and at most 2.72 s between balls.
 
@@ -568,7 +601,9 @@ What the server sends, in bytes, before and after compression was added on 26 De
 | JavaScript | 257,705 | 69,345 (gzip: 79,812) | 3.7 |
 | CSS | 7,425 | 2,026 (gzip: 2,364) | 3.7 |
 
-The first row was measured by `npm run test:history`, with commentary made of random words, which shrinks less than real lines. The next three are live responses, compressed here with the same code settings.
+The page has grown since. In the build of 27 Dec, JavaScript is 278,928 bytes (74,494 compressed), CSS 14,402 (3,552), and the tiles' font 12,948.
+
+The first row of the table was measured by `npm run test:history`, with commentary made of random words, which shrinks less than real lines. The next three are live responses, compressed here with the same code settings.
 
 **Visitors already got compressed responses before this**, because Cloudflare, in front of Render, compresses them. So the saving is between Render and Cloudflare. Whether Render counts bytes before or after that isn't known.
 
@@ -677,7 +712,7 @@ In this build:
 - While a deployment runs two servers, a chat message reaches live only the clients of the server that took it. The others get it when their page next loads the chat.
 - In the same way, a commentary line reaches live only the clients of the server that saved it. A page gets it when it next reloads those balls.
 - The Commentary list has the last 30 balls, which is 75 s of play. A line that takes longer, such as one rejected twice, arrives after its ball has left the list. It is still stored.
-- Two tests sometimes fail when the whole suite loads the computer: "does not let a slow client with over 1,000 queued balls delay the others" and "after downtime bowls one ball at once, then waits as usual". On 26 Dec, each failed in 1 of 5 repeated runs of the main tests. Only the slow-client one was also seen to fail on the code from before commentary.
+- Two tests sometimes fail when the whole suite loads the computer: "does not let a slow client with over 1,000 queued balls delay the others" and "after downtime bowls one ball at once, then waits as usual". On 26 Dec, each failed in 1 of 5 repeated runs of the main tests. On 27 Dec, the second failed in both of the last two full runs (361 and 353 ms, against a limit of 300 ms), then passed 3 times out of 3 alone. Only the slow-client one was also seen to fail on the code from before commentary.
 - Ask the match refuses some fair questions, such as "runs in the last over", because the over needs a number, and names not written in Latin letters. Without Gemini it refuses more, because it needs to know every word.
 - While a deployment runs two servers, both could give two balls of one match the same wording.
 - The chat limit is kept in memory, so a restart clears it. The page shows only the last 50 messages after a reconnect that missed more.
@@ -691,12 +726,35 @@ In this build:
 - For the first 3 minutes after a restart, no block is kept, so each full download reads the whole history from the database.
 - If the database is ever restored while the server runs, restart the server. It could otherwise still send blocks from before.
 
-The project uses only free services, so some requirements can't be guaranteed. SPEC section 1 has the full list. Storage (locally) and live delivery have been measured so far (above).
+### Limits of the free plans
 
-- The free server can sleep or restart, which pauses the demo.
-- The free AI quota may not cover every ball. Fallback lines are marked and don't count as AI.
-- If the live database is lost, everything since the last backup is lost with it. Restoring to a PC works, but moving a backup to a new live database hasn't been rehearsed.
-- Downloading the full history many times could use up the monthly bandwidth.
+The project uses only free services, so these requirements can't be guaranteed (SPEC section 1).
+
+| Requirement | Limitation | Measured so far |
+|---|---|---|
+| Always live, with a ball at least every 3 s | Render's free server sleeps after 15 minutes without visitors, can be restarted at any time, and takes about a minute to wake. No free fix is guaranteed. Play stops meanwhile, and goes on later with no ball lost. All services share 750 free hours a month, and January needs 744, so the other five are to be suspended from 1 Jan. Without enough hours, the site stops until February | **Not met.** In the 15 h 49 min after the reset, play stopped for 3 h 9 min (from 23:35 IST on 26 Dec) and 8 h 56 min (from 02:59 IST on 27 Dec). Sleep is the likely cause, but Render's log wasn't checked. A restart on 26 Dec stopped it for 85 s |
+| An AI line for every ball | Gemini's free quota can change and isn't guaranteed. Lines come in groups, after the ball. A fallback is marked, and doesn't count | [All 3,934 balls](#commentary-on-the-live-link) over an hour old on 27 Dec had one. While watched, 95.7% came within 40 s without a backlog, and 83.0% with one. The quota pays for about 64 watched minutes a day; after that, AI lines come only every 20 minutes |
+| AI moderation of chat | The same quota, and a 2 s limit. Without an answer, local rules decide, which is not AI moderation | [In the live checks](#how-chat-is-checked), local rules decided for anything from none to probably all 5 of 5 clean messages, depending on how fast Gemini was |
+| Ask the match understood by AI | The same quota: 75 questions a day. After that, keywords, which understand less | [11 of 12 questions](#how-ask-the-match-works) understood by Gemini on the live link |
+| Every ball to 50 clients within 1 s | 0.1 CPU | [Passed](#load-test-live-link) on 27 Dec, at most 288 ms. 1 of the first 4 runs, on 24 Dec, broke this limit |
+| The full history for everyone who asks | 5 GB of bandwidth a month. Many full downloads could suspend the service until the next month | [One download](#download-sizes) of 22,140 balls: 0.68 MB. Monthly use hasn't been measured |
+| Storage and a live link to 31 Jan | Supabase allows 500 MB, and pauses a project after a week without activity | [About 421 MB](#measured-storage) expected by 31 Jan if play never stops, from local tests. The live size hasn't been measured |
+
+- **Lost database:** everything since the last backup would be lost with it. Restoring to a PC works, but moving a backup to a new live database hasn't been rehearsed.
+- **Google may use what is sent.** On the free tier, chat messages and questions can be read by people and used to improve Google's products. The page says so.
+- **Gemini eligibility isn't confirmed.** Google's terms have conditions on where an app's users are and on their age. Whether they affect this demo hasn't been checked.
+
+### Not proven yet
+
+SPEC section 8 lists the evidence that is required. These parts are missing:
+
+| Claim | Status |
+|---|---|
+| The compressed full history works on Render at full size, 241,920 balls | **Not run** on Render. It passed on a PC. On the live link, only 22,140 balls were tested |
+| A late commentary line reaches everyone after its block was compressed | **Not run** on Render. The download part passed on a PC |
+| Bandwidth stays under 5 GB a month | **Not run** |
+| Slow moderation can't let a sixth message through | **Partly passed.** On the live link, six messages one after another were tested, but not six sent together. That passed on a PC, with a simulated Gemini |
+| 500 balls in one commentary request | **Passed** from a home computer. The 20 batches in a row weren't repeated from Render |
 
 ## AI usage
 

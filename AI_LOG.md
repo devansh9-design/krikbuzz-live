@@ -1622,3 +1622,55 @@ Both parts are done on `match-picker`, one commit each, and only that branch is 
 - **Build:** passes.
 
 SPEC, README, ARCHITECTURE and AI_LOG are updated.
+
+## 27 Dec 2026, match picker live, and the docs checked
+
+**Prompt**
+
+````text
+Merge match-picker into main and push. This is the last code change: from now on, only docs, unless something is broken.
+
+When Render serves it, on the live link, one at a time:
+1. GET /api/matches/demo/history returns finished matches, with no seed or cycle number.
+2. In a real browser at 360 px: all six views, a player panel, replaying an earlier match, and offline then online again. No page errors.
+3. Load test: 50 clients, 300 s, without sign-ups. Don't run any script that creates accounts or chat messages.
+
+Then the docs:
+- Record the results in README with the date.
+- Check every README feature, link and command against what is really there. Fix anything outdated.
+- Make sure README states each limitation from SPEC section 1 and each "Evidence required" row that hasn't passed.
+- Tick only the true items in SPEC section 9 and list what is left.
+- Update AI_LOG. Commit and push, docs only.
+
+End with one table and the list of unticked items.
+````
+
+**Response**
+
+`match-picker` is merged into `main` and live, all three live checks passed, and the docs are updated and pushed.
+
+**The demo stops when nobody visits.** Since the database reset, play has stopped for 3 h 9 min and for 8 h 56 min overnight. The free server sleeping is the likely cause, but I didn't check Render's log. The brief asks for an always-live match, so this is the biggest gap left. An outside monitor that opens `/api/health` every 5 minutes would make it rarer, but Render may object to that. README now says this near the top.
+
+**README fixes**
+- It now has a table with every free-plan limit from SPEC section 1 and what was measured, and a list of the evidence that is still missing.
+- I corrected the file sizes, the reset time, the flaky test note and the commentary target, and added the new features.
+- All links, file paths and commands exist. I didn't run every command again.
+
+**Not checked:** anything that needs a login, including the fan test login, and the new look on a real phone.
+
+| Check | Result |
+|---|---|
+| History endpoint | Passed: 20 matches, all equal to a separate count of their balls, no seed or cycle number |
+| Browser at 360 px | Passed: six views, player panel, an earlier match, offline and online again, no page errors |
+| Load test, 50 clients, 300 s | Passed: 119 balls, none missing, repeated or out of order. At most 288 ms between clients, longest gap 2.87 s |
+| AI commentary | All 3,934 balls over an hour old have an AI line |
+| SPEC section 9 | 1 item newly ticked ("Evidence required" passed or reported), 11 of 18 in all |
+
+**Still unticked in SPEC section 9**
+1. Live link in a private window, on a phone and after 30 idle minutes: the idle test hasn't been done.
+2. Contract and 50-client tests on the live link: the 50 clients pass, but close codes 4400, 4404 and 1001 don't get through Render.
+3. Admin login sent privately.
+4. Three-line description.
+5. README states every limitation with measured results: all are stated, but monthly bandwidth and the live database size haven't been measured.
+6. Account limits filled in: Render's December hours and Gemini eligibility are blank.
+7. Gemini eligibility checked.
